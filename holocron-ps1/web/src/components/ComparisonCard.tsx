@@ -77,7 +77,7 @@ export function ComparisonCard({ comparison, isDemo }: ComparisonCardProps) {
             {comparison.before.attempted ? `${comparison.before.solved}/${comparison.before.attempted}` : '—'}
           </strong>
           <span className="comparison-sub">
-            {formatPct(animatedBeforePct)} solved
+            {formatPct(animatedBeforePct)}
           </span>
           <div className="progress-track progress-track-sm" aria-hidden="true">
             <div
@@ -95,11 +95,7 @@ export function ComparisonCard({ comparison, isDemo }: ComparisonCardProps) {
             {comparison.after.attempted ? `${comparison.after.solved}/${comparison.after.attempted}` : '—'}
           </strong>
           <span className="comparison-sub">
-<<<<<<< HEAD
-            {formatPct(comparison.after.successPct)}
-=======
-            {formatPct(animatedAfterPct)} solved
->>>>>>> b1153d5 (feat(web): add dark mode, 4 background themes, and meaningful animations)
+            {formatPct(animatedAfterPct)}
           </span>
           <div className="progress-track progress-track-sm" aria-hidden="true">
             <div
