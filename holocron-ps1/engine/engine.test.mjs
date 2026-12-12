@@ -23,6 +23,32 @@ function learner(history = [], catalog = []) {
   return { handle: 'anonymous', source: 'codeforces', scenario: 'live', history, catalog }
 }
 
+test('repeated retries trigger a first-try checkpoint, not a conceptual diagnosis', () => {
+  const history = data('graphs',1200,'11111')
+  history.slice(0,3).forEach(r => { r.retries = 1 })
+  const baseline = analyze(learner(history))
+  assert.equal(baseline.objective,'retry')
+  assert.deepEqual(baseline.checks,[])
+  assert.equal(baseline.comparison.before.firstTrySolves,2)
+  const fresh = data('graphs',1200,'111','after')
+  fresh.forEach(r => { r.retries = 1 })
+  assert.equal(analyze(learner([...history,...fresh])).path[0].rating,1200)
+  fresh[0].retries = fresh[1].retries = 0
+  assert.equal(analyze(learner([...history,...fresh])).path[0].rating,1300)
+  assert.equal(analyze(learner([...history,...data('shortest paths',1400,'000')])).objective,'gap')
+})
+
+test('one outlier, mixed levels or contest-only retries do not trigger the practice checkpoint', () => {
+  const rows = data('math',900,'11111')
+  rows[0].retries = 12
+  assert.equal(analyze(learner(rows)).objective,'check')
+  rows.forEach(r => { r.retries = 2 })
+  rows[0].rating = 1000
+  assert.equal(analyze(learner(rows)).objective,'check')
+  rows.forEach(r => { r.mode = 'contest'; r.rating = 900 })
+  assert.equal(analyze(learner(rows)).objective,'check')
+})
+
 test('all curriculum routes are acyclic, have reasons and include both endpoints', () => {
   for (const { from, to, reason } of relationships) {
     assert.ok(topics.includes(from) && topics.includes(to))
@@ -59,6 +85,28 @@ test('a second route uses math evidence without relying on profile labels', () =
   assert.equal(r.path[0].rating, 900)
   assert.equal(r.comparison.before.attempted, 5)
   assert.doesNotMatch(r.diagnosis, /graph/i)
+})
+
+test('strong easier work narrows a suspected gap to a difficulty step', () => {
+  const r = analyze(learner([
+    ...data('math',900,'000'),
+    ...data('combinatorics',1000,'1111','before','practice','easy'),
+    ...data('combinatorics',1200,'000'),
+    ...data('probabilities',1400,'0000'),
+  ]))
+  assert.equal(r.checks.length,1)
+  assert.equal(r.checks[0].prior,'level')
+  assert.equal(r.path[0].topic,'combinatorics')
+  assert.match(r.diagnosis,/1000.*1200/)
+})
+
+test('contest failures alone trigger an untimed check and fresh success overrides them', () => {
+  const history = [...data('graphs',1200,'000','before','contest'), ...data('shortest paths',1400,'0000')]
+  const r = analyze(learner(history))
+  assert.equal(r.checks[0].prior,'contestOnly')
+  assert.match(r.path[0].reason,/untimed/)
+  const advanced = analyze(learner([...history,...data('graphs',1200,'111','after')]))
+  assert.equal(advanced.path[0].topic,'shortest paths')
 })
 
 test('a two-hop route checks the deepest supported gap first', () => {
