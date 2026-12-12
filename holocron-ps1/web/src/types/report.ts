@@ -43,7 +43,7 @@ export interface ComparisonReport {
 
 export interface ReportMeta {
   stale?: boolean
-  asOf?: string | null
+  asOf?: number | string | null
   offline?: boolean
   reason?: string | null
 }
