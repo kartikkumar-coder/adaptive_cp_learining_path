@@ -150,10 +150,7 @@ export default function App() {
       if (target.kind === 'profile' && data.source !== 'synthetic') {
         setRememberedHandles(rememberAnalyzedHandle(data.handle || target.handle))
       }
-      setSelectedTopic((prev) => {
-        if (prev && data.nodes.some((n) => n.topic === prev)) return prev
-        return data.path[0]?.topic ?? data.nodes[0]?.topic ?? ''
-      })
+      setSelectedTopic(data.path[0]?.topic ?? data.nodes[0]?.topic ?? '')
 
       if (target.kind === 'demo') {
         const label =
@@ -762,11 +759,7 @@ export default function App() {
         {/* TAB 2: KNOWLEDGE GRAPH */}
         {activeTab === 'graph' && report && (
           <ConceptGraph
-            nodes={report.nodes}
-            edges={report.edges}
-            edgeReasons={report.edgeReasons}
-            path={report.path}
-            target={report.target}
+            report={report}
             selectedTopic={selectedTopic}
             onSelectTopic={setSelectedTopic}
           />

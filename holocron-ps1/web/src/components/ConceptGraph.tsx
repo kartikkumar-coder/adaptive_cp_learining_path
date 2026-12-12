@@ -13,15 +13,11 @@ import {
   ArrowRight,
   Compass,
 } from 'lucide-react'
-import type { ConceptEdge, EdgeReason, GraphNode, PathStage, TargetInfo } from '../types/report'
+import type { AnalysisReport, ConceptEdge, GraphNode } from '../types/report'
 import { useCountUp } from '../hooks/useCountUp'
 
 interface ConceptGraphProps {
-  nodes: GraphNode[]
-  edges: ConceptEdge[]
-  edgeReasons?: EdgeReason[]
-  path?: PathStage[]
-  target?: TargetInfo
+  report: AnalysisReport
   selectedTopic: string
   onSelectTopic: (topic: string) => void
 }
@@ -158,15 +154,20 @@ function layoutGraph(nodes: GraphNode[], edges: ConceptEdge[]) {
 }
 
 export function ConceptGraph({
-  nodes,
-  edges,
-  edgeReasons = [],
-  path = [],
-  target,
+  report,
   selectedTopic,
   onSelectTopic,
 }: ConceptGraphProps) {
-  const [viewMode, setViewMode] = useState<'graph' | 'list'>('graph')
+  const { nodes, edges, edgeReasons = [], path, target, checks = [], transfer } = report
+  const [mode, setViewMode] = useState<'route' | 'graph' | 'list'>(target ? 'route' : 'graph')
+  const route = [
+    ...checks.slice().reverse().map(check => ({ ...check, goal: false })),
+    ...(target ? [{
+      ...target, goal: true, ready: false, fresh: 0, lastThreeSolved: 0,
+      attempted: transfer?.before.attempted ?? 0, solved: transfer?.before.solved ?? 0,
+    }] : []),
+  ]
+  const viewMode = mode === 'route' && !route.length ? 'graph' : mode
   const [scope, setScope] = useState<GraphScope>('all')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [searchQuery, setSearchQuery] = useState('')
@@ -314,32 +315,39 @@ export function ConceptGraph({
         <div>
           <h2 id="graph-heading">Concept Knowledge Graph</h2>
           <p className="card-subtitle">
-            {nodes.length} topics · {edges.length} prerequisite dependencies · Drag to pan, or select any node.
+            {nodes.length} topics · {edges.length} prerequisite dependencies · {viewMode === 'route' ? 'Select a step for its full history.' : 'Select a topic to inspect it.'}
           </p>
         </div>
 
         <div className="graph-header-controls">
-          <div className="segmented-control" role="group" aria-label="Graph scope">
-            <button
-              type="button"
-              className={`seg-btn ${scope === 'all' ? 'is-active' : ''}`}
-              onClick={() => setScope('all')}
-              aria-pressed={scope === 'all'}
-            >
-              Full Graph
-            </button>
-            <button
-              type="button"
-              className={`seg-btn ${scope === 'path' ? 'is-active' : ''}`}
-              onClick={() => setScope('path')}
-              aria-pressed={scope === 'path'}
-            >
-              <Compass size={13} aria-hidden="true" />
-              Path Focus
-            </button>
-          </div>
+          {viewMode !== 'route' && (
+            <div className="segmented-control" role="group" aria-label="Graph scope">
+              <button
+                type="button"
+                className={`seg-btn ${scope === 'all' ? 'is-active' : ''}`}
+                onClick={() => setScope('all')}
+                aria-pressed={scope === 'all'}
+              >
+                Full Graph
+              </button>
+              <button
+                type="button"
+                className={`seg-btn ${scope === 'path' ? 'is-active' : ''}`}
+                onClick={() => setScope('path')}
+                aria-pressed={scope === 'path'}
+              >
+                <Compass size={13} aria-hidden="true" />
+                Path Focus
+              </button>
+            </div>
+          )}
 
           <div className="segmented-control" role="group" aria-label="Graph view mode">
+            {route.length > 0 && (
+              <button type="button" className={`seg-btn ${viewMode === 'route' ? 'is-active' : ''}`}
+                onClick={() => { setViewMode('route'); onSelectTopic(path[0]?.topic ?? route[0].topic) }}
+                aria-pressed={viewMode === 'route'}>My path</button>
+            )}
             <button
               type="button"
               className={`seg-btn ${viewMode === 'graph' ? 'is-active' : ''}`}
@@ -362,267 +370,297 @@ export function ConceptGraph({
         </div>
       </div>
 
-      {/* Search, Filter & Legend Toolbar */}
-      <div className="graph-toolbar">
-        <div className="graph-search-wrap">
-          <Search size={14} aria-hidden="true" className="graph-search-icon" />
-          <label htmlFor="graph-topic-search" className="visually-hidden">
-            Search topics
-          </label>
-          <input
-            id="graph-topic-search"
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Filter topics (e.g. graphs, dp, math)…"
-            className="graph-search-input"
-          />
-        </div>
-
-        <div className="graph-filter-chips" role="group" aria-label="Filter by mastery status">
-          {(
-            [
-              ['all', 'All'],
-              ['low', 'Needs focus'],
-              ['warn', 'Developing'],
-              ['good', 'On track'],
-              ['neutral', 'No data'],
-            ] as Array<[StatusFilter, string]>
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              className={`filter-chip ${statusFilter === key ? 'is-active' : ''}`}
-              onClick={() => setStatusFilter(key)}
-              aria-pressed={statusFilter === key}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        {viewMode === 'graph' && (
-          <div className="zoom-controls" role="group" aria-label="Graph zoom controls">
-            <button
-              type="button"
-              className="btn-icon"
-              onClick={() => setZoom((z) => Math.max(0.45, Number((z - 0.15).toFixed(2))))}
-              aria-label="Zoom out"
-              title="Zoom out"
-            >
-              <ZoomOut size={15} aria-hidden="true" />
-            </button>
-            <span className="zoom-readout">{Math.round(zoom * 100)}%</span>
-            <button
-              type="button"
-              className="btn-icon"
-              onClick={() => setZoom((z) => Math.min(2.2, Number((z + 0.15).toFixed(2))))}
-              aria-label="Zoom in"
-              title="Zoom in"
-            >
-              <ZoomIn size={15} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className="btn-icon"
-              onClick={handleFitToScreen}
-              aria-label="Fit to screen"
-              title="Fit to screen"
-            >
-              <Maximize2 size={14} aria-hidden="true" />
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* Legend */}
-      <div className="graph-legend" aria-label="Graph legend">
-        <span className="legend-item">
-          <span className="legend-dot dot-good" /> On track (65%+)
-        </span>
-        <span className="legend-item">
-          <span className="legend-dot dot-warn" /> Developing (40–64%)
-        </span>
-        <span className="legend-item">
-          <span className="legend-dot dot-low" /> Needs focus (&lt;40%)
-        </span>
-        <span className="legend-item">
-          <span className="legend-dot dot-neutral" /> No evidence
-        </span>
-        <span className="legend-item">
-          <span className="legend-line" /> Prerequisite → Target
-        </span>
-      </div>
-
-      {filteredNodes.length === 0 ? (
-        <p className="empty-copy">No topics match the current search or status filter.</p>
-      ) : viewMode === 'graph' ? (
-        <div
-          className="graph-canvas-wrap graph-pan-surface"
-          onWheel={handleWheel}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerUp}
-        >
-          <svg
-            viewBox={`0 0 ${layout.width} ${layout.height}`}
-            className="concept-svg"
-            style={{
-              transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
-              transformOrigin: 'center center',
-            }}
-            role="img"
-            aria-label={`Prerequisite graph showing ${filteredNodes.length} concepts and ${filteredEdges.length} directed edges`}
-          >
-            <defs>
-              <marker
-                id="arrow-head"
-                viewBox="0 0 10 10"
-                refX="9"
-                refY="5"
-                markerWidth="7"
-                markerHeight="7"
-                orient="auto-start-reverse"
-              >
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--graph-edge)" />
-              </marker>
-              <marker
-                id="arrow-head-active"
-                viewBox="0 0 10 10"
-                refX="9"
-                refY="5"
-                markerWidth="7"
-                markerHeight="7"
-                orient="auto-start-reverse"
-              >
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--indigo)" />
-              </marker>
-            </defs>
-
-            {filteredEdges.map(([from, to]) => {
-              const source = nodeByTopic.get(from)
-              const targetNode = nodeByTopic.get(to)
-              if (!source || !targetNode) return null
-              const isConnected = selectedNode?.topic === from || selectedNode?.topic === to
-              const x1 = source.x + layout.nodeWidth
-              const y1 = source.y + layout.nodeHeight / 2
-              const x2 = targetNode.x - 4
-              const y2 = targetNode.y + layout.nodeHeight / 2
-              const midX = (x1 + x2) / 2
-              return (
-                <path
-                  key={`${from}->${to}`}
-                  d={`M ${x1} ${y1} C ${midX} ${y1}, ${midX} ${y2}, ${x2} ${y2}`}
-                  fill="none"
-                  className="svg-edge-path"
-                  stroke={isConnected ? 'var(--indigo)' : 'var(--graph-edge)'}
-                  strokeWidth={isConnected ? '2.5' : '1.75'}
-                  opacity={selectedNode && !isConnected ? 0.45 : 1}
-                  markerEnd={isConnected ? 'url(#arrow-head-active)' : 'url(#arrow-head)'}
-                />
-              )
-            })}
-
-            {layout.positioned.map(({ node, x, y }) => {
-              const isSelected = selectedNode?.topic === node.topic
-              const isTargetTopic = target?.topic === node.topic
-              const tone = getMasteryTone(node)
-              return (
-                <g
-                  key={node.topic}
-                  transform={`translate(${x}, ${y})`}
-                  className={`svg-node-group ${isSelected ? 'is-selected' : ''}`}
-                  role="button"
-                  tabIndex={0}
-                  aria-pressed={isSelected}
-                  aria-label={`${node.topic}: ${node.solved} of ${node.attempted} solved, status ${tone.label}`}
-                  onClick={() => onSelectTopic(node.topic)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault()
-                      onSelectTopic(node.topic)
-                    }
-                  }}
-                >
-                  <rect
-                    width={layout.nodeWidth}
-                    height={layout.nodeHeight}
-                    rx="12"
-                    fill={tone.fill}
-                    stroke={isSelected ? 'var(--indigo)' : tone.stroke}
-                    strokeWidth={isSelected ? 2.6 : 1.5}
-                  />
-                  {isTargetTopic && (
-                    <rect
-                      x={layout.nodeWidth - 54}
-                      y="8"
-                      width="46"
-                      height="16"
-                      rx="8"
-                      fill="var(--indigo)"
-                    />
-                  )}
-                  {isTargetTopic && (
-                    <text x={layout.nodeWidth - 31} y="19" textAnchor="middle" fill="#ffffff" fontSize="9.5" fontWeight="700">
-                      TARGET
-                    </text>
-                  )}
-                  <text x="14" y="27" className="svg-node-title" fill="var(--text)">
-                    {node.topic}
-                  </text>
-                  <text x="14" y="49" className="svg-node-meta" fill="var(--text-muted)">
-                    {node.solved}/{node.attempted} solved ·{' '}
-                    {node.successPct !== null ? `${node.successPct}%` : '—'}
-                  </text>
-                  <text x="14" y="70" className="svg-node-status" fill={tone.stroke}>
-                    {tone.label}
-                    {node.mastery !== null ? ` (${node.mastery}%)` : ''}
-                  </text>
-                </g>
-              )
-            })}
-          </svg>
-        </div>
+      {viewMode === 'route' ? (
+        <ol className="focus-route" aria-label="Recommended concept sequence">
+          {route.map((step, i) => {
+            const next = route[i+1]
+            const relation = report.edgeReasons?.find(e => e.from === step.topic && e.to === next?.topic)
+            const current = report.path[0]?.topic === step.topic
+            return <li key={step.topic}>
+              <button type="button" aria-pressed={selectedNode?.topic === step.topic}
+                onClick={() => onSelectTopic(step.topic)}>
+                <span className="route-label">{step.goal ? 'Goal' : 'Prerequisite'}</span>
+                <strong>{step.topic}</strong>
+                {current ? <span className="badge badge-neutral">Next · {path[0].rating ?? "—"}</span>
+                  : step.ready ? <span className="badge badge-good">Ready to advance</span> : null}
+                <span className="route-score">
+                  {step.attempted ? `Baseline · ${step.solved}/${step.attempted} solved at ${step.rating ?? '—'} in ${step.mode}`
+                    : 'No matched baseline attempts'}
+                </span>
+                {step.fresh > 0 && <span className="route-score">
+                  Recent practice · {step.lastThreeSolved}/{Math.min(3,step.fresh)} solved at {step.rating}
+                </span>}
+              </button>
+              {relation && <p><span aria-hidden="true">↓</span>{relation.reason}</p>}
+            </li>
+          })}
+        </ol>
       ) : (
-        <ul className="concept-list" aria-label="Concepts">
-          {filteredNodes.map((node) => {
-            const isSelected = selectedNode?.topic === node.topic
-            const tone = getMasteryTone(node)
-            const prereqs = edges.filter(([, to]) => to === node.topic).map(([source]) => source)
-            return (
-              <li key={node.topic}>
+        <>
+          {/* Search, Filter & Legend Toolbar */}
+          <div className="graph-toolbar">
+            <div className="graph-search-wrap">
+              <Search size={14} aria-hidden="true" className="graph-search-icon" />
+              <label htmlFor="graph-topic-search" className="visually-hidden">
+                Search topics
+              </label>
+              <input
+                id="graph-topic-search"
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Filter topics (e.g. graphs, dp, math)…"
+                className="graph-search-input"
+              />
+            </div>
+
+            <div className="graph-filter-chips" role="group" aria-label="Filter by mastery status">
+              {(
+                [
+                  ['all', 'All'],
+                  ['low', 'Needs focus'],
+                  ['warn', 'Developing'],
+                  ['good', 'On track'],
+                  ['neutral', 'No data'],
+                ] as Array<[StatusFilter, string]>
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={`filter-chip ${statusFilter === key ? 'is-active' : ''}`}
+                  onClick={() => setStatusFilter(key)}
+                  aria-pressed={statusFilter === key}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {viewMode === 'graph' && (
+              <div className="zoom-controls" role="group" aria-label="Graph zoom controls">
                 <button
                   type="button"
-                  className={`concept-list-btn ${isSelected ? 'is-selected' : ''}`}
-                  aria-pressed={isSelected}
-                  onClick={() => onSelectTopic(node.topic)}
+                  className="btn-icon"
+                  onClick={() => setZoom((z) => Math.max(0.45, Number((z - 0.15).toFixed(2))))}
+                  aria-label="Zoom out"
+                  title="Zoom out"
                 >
-                  <div className="concept-list-top">
-                    <span className="concept-name">{node.topic}</span>
-                    <span className={`badge ${tone.toneClass}`}>{tone.label}</span>
-                  </div>
-                  <div className="concept-list-meta">
-                    <span>
-                      {node.solved}/{node.attempted} solved
-                    </span>
-                    <span>
-                      Mastery: {node.mastery !== null ? `${node.mastery}%` : 'Unknown'}
-                    </span>
-                    {prereqs.length > 0 && <span>Builds on: {prereqs.join(', ')}</span>}
-                  </div>
+                  <ZoomOut size={15} aria-hidden="true" />
                 </button>
-              </li>
-            )
-          })}
-        </ul>
+                <span className="zoom-readout">{Math.round(zoom * 100)}%</span>
+                <button
+                  type="button"
+                  className="btn-icon"
+                  onClick={() => setZoom((z) => Math.min(2.2, Number((z + 0.15).toFixed(2))))}
+                  aria-label="Zoom in"
+                  title="Zoom in"
+                >
+                  <ZoomIn size={15} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="btn-icon"
+                  onClick={handleFitToScreen}
+                  aria-label="Fit to screen"
+                  title="Fit to screen"
+                >
+                  <Maximize2 size={14} aria-hidden="true" />
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Legend */}
+          <div className="graph-legend" aria-label="Graph legend">
+            <span className="legend-item">
+              <span className="legend-dot dot-good" /> On track (65%+)
+            </span>
+            <span className="legend-item">
+              <span className="legend-dot dot-warn" /> Developing (40–64%)
+            </span>
+            <span className="legend-item">
+              <span className="legend-dot dot-low" /> Needs focus (&lt;40%)
+            </span>
+            <span className="legend-item">
+              <span className="legend-dot dot-neutral" /> No evidence
+            </span>
+            <span className="legend-item">
+              <span className="legend-line" /> Prerequisite → Target
+            </span>
+          </div>
+
+          {filteredNodes.length === 0 ? (
+            <p className="empty-copy">No topics match the current search or status filter.</p>
+          ) : viewMode === 'graph' ? (
+            <div
+              className="graph-canvas-wrap graph-pan-surface"
+              onWheel={handleWheel}
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerUp}
+            >
+              <svg
+                viewBox={`0 0 ${layout.width} ${layout.height}`}
+                className="concept-svg"
+                style={{
+                  transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+                  transformOrigin: 'center center',
+                }}
+                role="group"
+                aria-label={`Prerequisite graph showing ${filteredNodes.length} concepts and ${filteredEdges.length} directed edges`}
+              >
+                <defs>
+                  <marker
+                    id="arrow-head"
+                    viewBox="0 0 10 10"
+                    refX="9"
+                    refY="5"
+                    markerWidth="7"
+                    markerHeight="7"
+                    orient="auto-start-reverse"
+                  >
+                    <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--graph-edge)" />
+                  </marker>
+                  <marker
+                    id="arrow-head-active"
+                    viewBox="0 0 10 10"
+                    refX="9"
+                    refY="5"
+                    markerWidth="7"
+                    markerHeight="7"
+                    orient="auto-start-reverse"
+                  >
+                    <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--indigo)" />
+                  </marker>
+                </defs>
+
+                {filteredEdges.map(([from, to]) => {
+                  const source = nodeByTopic.get(from)
+                  const targetNode = nodeByTopic.get(to)
+                  if (!source || !targetNode) return null
+                  const isConnected = selectedNode?.topic === from || selectedNode?.topic === to
+                  const x1 = source.x + layout.nodeWidth
+                  const y1 = source.y + layout.nodeHeight / 2
+                  const x2 = targetNode.x - 4
+                  const y2 = targetNode.y + layout.nodeHeight / 2
+                  const midX = (x1 + x2) / 2
+                  return (
+                    <path
+                      key={`${from}->${to}`}
+                      d={`M ${x1} ${y1} C ${midX} ${y1}, ${midX} ${y2}, ${x2} ${y2}`}
+                      fill="none"
+                      className="svg-edge-path"
+                      stroke={isConnected ? 'var(--indigo)' : 'var(--graph-edge)'}
+                      strokeWidth={isConnected ? '2.5' : '1.75'}
+                      opacity={selectedNode && !isConnected ? 0.45 : 1}
+                      markerEnd={isConnected ? 'url(#arrow-head-active)' : 'url(#arrow-head)'}
+                    />
+                  )
+                })}
+
+                {layout.positioned.map(({ node, x, y }) => {
+                  const isSelected = selectedNode?.topic === node.topic
+                  const isTargetTopic = target?.topic === node.topic
+                  const tone = getMasteryTone(node)
+                  return (
+                    <g
+                      key={node.topic}
+                      transform={`translate(${x}, ${y})`}
+                      className={`svg-node-group ${isSelected ? 'is-selected' : ''}`}
+                      role="button"
+                      tabIndex={0}
+                      aria-pressed={isSelected}
+                      aria-label={`${node.topic}: ${node.solved} of ${node.attempted} solved, status ${tone.label}`}
+                      onClick={() => onSelectTopic(node.topic)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          onSelectTopic(node.topic)
+                        }
+                      }}
+                    >
+                      <rect
+                        width={layout.nodeWidth}
+                        height={layout.nodeHeight}
+                        rx="12"
+                        fill={tone.fill}
+                        stroke={isSelected ? 'var(--indigo)' : tone.stroke}
+                        strokeWidth={isSelected ? 2.6 : 1.5}
+                      />
+                      {isTargetTopic && (
+                        <rect
+                          x={layout.nodeWidth - 54}
+                          y="8"
+                          width="46"
+                          height="16"
+                          rx="8"
+                          fill="var(--indigo)"
+                        />
+                      )}
+                      {isTargetTopic && (
+                        <text x={layout.nodeWidth - 31} y="19" textAnchor="middle" fill="#ffffff" fontSize="9.5" fontWeight="700">
+                          TARGET
+                        </text>
+                      )}
+                      <text x="14" y="27" className="svg-node-title" fill="var(--text)">
+                        {node.topic}
+                      </text>
+                      <text x="14" y="49" className="svg-node-meta" fill="var(--text-muted)">
+                        {node.solved}/{node.attempted} solved ·{' '}
+                        {node.successPct !== null ? `${node.successPct}%` : '—'}
+                      </text>
+                      <text x="14" y="70" className="svg-node-status" fill={tone.stroke}>
+                        {tone.label}
+                        {node.mastery !== null ? ` (${node.mastery}%)` : ''}
+                      </text>
+                    </g>
+                  )
+                })}
+              </svg>
+            </div>
+          ) : (
+            <ul className="concept-list" aria-label="Concepts">
+              {filteredNodes.map((node) => {
+                const isSelected = selectedNode?.topic === node.topic
+                const tone = getMasteryTone(node)
+                const prereqs = edges.filter(([, to]) => to === node.topic).map(([source]) => source)
+                return (
+                  <li key={node.topic}>
+                    <button
+                      type="button"
+                      className={`concept-list-btn ${isSelected ? 'is-selected' : ''}`}
+                      aria-pressed={isSelected}
+                      onClick={() => onSelectTopic(node.topic)}
+                    >
+                      <div className="concept-list-top">
+                        <span className="concept-name">{node.topic}</span>
+                        <span className={`badge ${tone.toneClass}`}>{tone.label}</span>
+                      </div>
+                      <div className="concept-list-meta">
+                        <span>
+                          {node.solved}/{node.attempted} solved
+                        </span>
+                        <span>
+                          Mastery: {node.mastery !== null ? `${node.mastery}%` : 'Unknown'}
+                        </span>
+                        {prereqs.length > 0 && <span>Builds on: {prereqs.join(', ')}</span>}
+                      </div>
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+
+        </>
       )}
 
       {selectedNode && (
         <div className="concept-detail" aria-live="polite">
           <div className="concept-detail-header">
             <div className="concept-detail-title-group">
-              <h3>{selectedNode.topic}</h3>
+              <h3>{selectedNode.topic} · All ratings</h3>
               {confidence && <span className={`badge ${confidence.cls}`}>{confidence.label}</span>}
             </div>
             <span className={`badge ${getMasteryTone(selectedNode).toneClass}`}>

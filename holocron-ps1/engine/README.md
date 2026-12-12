@@ -2,6 +2,14 @@
 
 The synchronous `analyze(input)` export implements the team's [shared contract](../CONTRACT.md) in Node 22+. It makes no network calls, reads no user files and has no runtime dependencies. Calling it twice with identical input returns equivalent reports.
 
+## First-submission practice
+
+Repeated failures take priority. Otherwise, group the latest 100 rated practice tasks by topic and rating. A group qualifies when at least four of its latest five were solved and at least three required resubmission before acceptance. One difficult task counts only once. The most qualifying retries wins, with recency breaking ties. A learner advances after two first-try solves in three new tasks at that level. These are coaching heuristics. Submission history cannot reveal why a solution failed.
+
+## Historical replay
+
+Run `node engine/replay.mjs` from the project folder containing api and engine. It reads existing local baseline files and prints aggregate counts without handles. After the first 40 tasks, it makes a recommendation before each complete block of 20 new problems. It excludes earlier attempts whose recorded outcome came after the cutoff and checks for later practice at the recommended topic and exact difficulty. Missing matches are unobserved outcomes. Repeated windows from the same profile are correlated, and learners chose these problems independently. This is a coverage check, not a causal evaluation or an accuracy score.
+
 ## Integration
 
 The named export `supportsLiveProfiles = true` enables the backend profile endpoint. It expects normalized records under the shared contract. New learners start with an introductory task up to rating 1200 when available. Unclassified attempts count in the statistics and do not define a practice topic.
@@ -59,3 +67,49 @@ node --test shared/check.test.mjs engine/engine.test.mjs
 ```
 
 The tests cover the loopback API, all three replay scenarios, independent evidence, the two-hop maths path, cold starts, unmatched samples, duplicates, missing data, recovery, later reversals and input immutability.
+
+## Optional multi-platform integration
+
+Keep the existing synchronous `analyze(input)` for Codeforces. The separate synchronous `analyzePlatforms(input)` accepts one or more normalized snapshots. This engine does not connect accounts or fetch submissions. Only the current Codeforces backend provides a live import. The following example uses synthetic data.
+
+```js
+import { analyzePlatforms, supportedPlatforms } from './engine/analyze.mjs'
+
+const result = analyzePlatforms({
+  platforms: ['leetcode', 'atcoder'],
+  profiles: {
+    leetcode: {
+      handle: 'learner_1',
+      history: [],
+      catalog: [{ id: 'a', title: 'First exercise', topic: 'Array', difficulty: 'Easy', url: null }],
+    },
+    atcoder: {
+      handle: 'learner_2',
+      history: [],
+      catalog: [{ id: 'a', title: 'Second exercise', topic: 'Implementation', rating: 180, url: null }],
+    },
+  },
+})
+console.log(result.queue.map(p => p.key)) // ['leetcode:a', 'atcoder:a']
+```
+
+### Platform picker and backend
+
+- Offer checkboxes from `supportedPlatforms` in the order Codeforces, LeetCode, AtCoder and CodeChef. Use lowercase keys. Select at least one. Keep separate handles for each platform. Collect only selected profiles.
+- Send one snapshot per selected platform. Omit a missing snapshot to surface it in `missingPlatforms`. A supplied empty history means a new learner and triggers placement. Unselected data is ignored. A missing snapshot never falls back to demo data.
+- Each snapshot follows the shared history and catalog contracts with an optional scenario label. Send only completed or eligible practice problems. Keep the plan cutoff, original history, and assignments separately for each platform and handle. Supply stable IDs, canonical URLs and primary topics. A few tag aliases are normalized in platforms.mjs. Missing ratings remain unknown.
+- Render the current recommendations from `queue`, interleaved in selection order. Display `platform` on every task and use `key` for uniqueness. Local `id` remains unchanged except for string conversion. A missing first-stage match stays visible in `reports[platform].path`. The queue never jumps over a prerequisite.
+- Use `reports[platform]` for each three-stage plan, mastery, evidence, comparisons and transfer. The combined `topics` list sums counts only. Different platforms may contain similar exercises. No cross-site deduplication by statement is attempted.
+
+### Difficulty conventions
+
+| Key | Snapshot field | Planning units |
+| --- | --- | --- |
+| codeforces | Numeric problem rating | Existing Codeforces ladder |
+| leetcode | difficulty or rating as Easy, Medium or Hard | One label per step, capped at Easy and Hard |
+| atcoder | Numeric problem difficulty supplied by the adapter, or null | Nearest 100, floor 100. Initial placement up to 500 |
+| codechef | Numeric problem difficulty supplied by the adapter, or null | Nearest 100, floor 100. Initial placement up to 900 |
+
+AtCoder and CodeChef bands and initial placement ceilings are provisional coaching choices. They require validation with real learner data. Supply problem difficulty, never the user's contest rating. The original numeric input is retained as `nativeRating` on recommendations. For LeetCode, display the label in `rating`. There is no conversion between platforms.
+
+Run all engine tests with `node --test engine/*.test.mjs` from holocron-ps1.

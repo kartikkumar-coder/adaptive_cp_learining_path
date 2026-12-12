@@ -1,6 +1,7 @@
 export type DemoScenario = 'baseline' | 'progress' | 'struggle'
 
 export interface TopicStats {
+  firstTrySolves?: number
   attempted: number
   solved: number
   successPct: number | null

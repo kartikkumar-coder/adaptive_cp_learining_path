@@ -993,7 +993,20 @@ code {
 }
 
 /* Concept Graph */
+.focus-route { list-style: none; margin: 0; padding: 0; }
+.focus-route button {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; cursor: pointer;
+  width: 100%; padding: 14px; background: var(--surface); color: var(--text);
+  border: 1px solid var(--border-strong); border-radius: 12px; text-align: left;
+}
+.focus-route button[aria-pressed="true"] { border-color: var(--indigo); background: var(--indigo-soft); }
+.focus-route strong { text-transform: capitalize; font-size: 16px; }
+.route-label { width: 100%; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--indigo-hover); }
+.route-score { width: 100%; color: var(--text-muted); font-size: 13px; line-height: 1.5; }
+.focus-route p { margin: 0; padding: 10px 12px; display: flex; align-items: center; gap: 12px; font-size: 13px; line-height: 1.5; color: var(--text-muted); }
+.focus-route p span { font-size: 24px; color: var(--indigo); }
 .graph-canvas-wrap {
+  max-height: 500px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface-elevated);
@@ -1002,6 +1015,7 @@ code {
 }
 
 .concept-svg {
+  min-width: 620px;
   width: 100%;
   height: auto;
   min-height: 150px;

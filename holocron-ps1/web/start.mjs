@@ -14,13 +14,16 @@ async function stop() {
 }
 
 try {
-  api.listen(8787, '127.0.0.1')
+  api.listen(check ? 0 : 8787, '127.0.0.1')
   await once(api, 'listening')
   web = await preview({
     root,
-    preview: { host: '127.0.0.1', port: 5173, strictPort: true },
+    preview: {
+      host: '127.0.0.1', port: check ? 5187 : 5173, strictPort: !check,
+      ...(check ? { proxy: { '/api': { target: 'http://127.0.0.1:' + api.address().port } } } : {}),
+    },
   })
-  const url = 'http://127.0.0.1:5173'
+  const url = 'http://127.0.0.1:' + web.httpServer.address().port
   const health = await fetch(url + '/api/health').then(r => r.json())
   if (!health.liveEngine) throw new Error('The live engine is unavailable.')
   console.log('Holocron is ready at ' + url)
