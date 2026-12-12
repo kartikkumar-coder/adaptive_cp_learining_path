@@ -4,6 +4,8 @@ The synchronous `analyze(input)` export implements the team's [shared contract](
 
 ## Integration
 
+The named export `supportsLiveProfiles = true` enables the backend profile endpoint. It expects normalized records under the shared contract. New learners start with an introductory task up to rating 1200 when available. Unclassified attempts count in the statistics and do not define a practice topic.
+
 Kartik can call the existing API import with a normalized snapshot for one learner.
 
 ```js

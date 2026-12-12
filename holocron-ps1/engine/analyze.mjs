@@ -1,6 +1,8 @@
 import { chainFor, independent, relationships, topics } from './concepts.mjs'
 import { bands, compare, summarize } from './metrics.mjs'
 
+export const supportsLiveProfiles = true
+
 const rated = (r) => Number.isFinite(r.rating) && r.rating > 0
 const limit = (n) => Math.max(800, Math.min(3500, Math.round(n / 100) * 100))
 const active = (row) =>
@@ -20,7 +22,7 @@ function targetFor(rows, catalog) {
   const known = rows.at(-1)?.topic
   const first =
     available.find((p) => p.topic === (known || 'implementation') && p.rating <= 1000) ??
-    available.find((p) => p.rating <= 1000)
+    available.find((p) => p.rating <= 1200)
   return {
     topic: first?.topic || known || 'implementation',
     rating: first?.rating ?? 800,
@@ -135,7 +137,7 @@ function stages(goal, focus, follow, checks) {
     ]
   }
   if (goal.kind === 'placement') {
-    const first = [topic, level, 'Begin with a placement task. There is no rated baseline.', 1]
+    const first = [topic, level, 'Begin with a placement task. There is no rated topic baseline.', 1]
     return [first, [topic, level, 'Confirm the starting level on fresh tasks.'], stretch]
   }
   const trial = follow.filter((r) => r.topic === topic && r.mode === 'practice' && rated(r))
@@ -208,7 +210,10 @@ export function analyze({ handle, source, scenario, history = [], catalog = [] }
   const follow = rows.filter(
     (r) => r.period === 'after' && !r.crossPeriod && r.comparable !== false,
   )
-  const goal = targetFor(baseline.some(rated) ? baseline : rows, eligible)
+  // The API retains untagged attempts for statistics but never recommends that category.
+  const classified = rows.filter((r) => r.topic !== 'unclassified')
+  const prior = baseline.filter((r) => r.topic !== 'unclassified')
+  const goal = targetFor(prior.some(rated) ? prior : classified, eligible)
   const checks = foundation(goal, baseline, follow)
   const focus = checks.findLast((c) => !c.ready) ?? checks[0]
   const path = assign(stages(goal, focus, follow, checks), eligible, history, goal)
@@ -263,7 +268,7 @@ export function analyze({ handle, source, scenario, history = [], catalog = [] }
 function describe(goal, focus, next) {
   const target = goal.topic
   if (goal.kind === 'placement')
-    return `No rated history yet. Start with a placement task in ${target}.`
+    return `No rated topic history yet. Start with a placement task in ${target}.`
   if (goal.kind === 'check')
     return `No repeated difficulty identified. Check consistency in ${target}.`
   if (!focus) return `The baseline showed difficulty with ${target}. Check this skill directly.`

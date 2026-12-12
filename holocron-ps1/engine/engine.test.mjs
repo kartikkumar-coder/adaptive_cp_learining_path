@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { demo } from '../shared/demo.mjs'
-import { analyze } from './analyze.mjs'
+import { analyze, supportsLiveProfiles } from './analyze.mjs'
 import { chainFor, relationships, topics } from './concepts.mjs'
 import { summarize } from './metrics.mjs'
 
@@ -241,4 +241,47 @@ test('arbitrary handles and scenario labels have no effect on inference', () => 
   const b = { ...a, handle: 'other', scenario: 'progress', source: 'codeforces' }
   for (const key of ['diagnosis', 'comparison', 'path', 'target', 'nodes'])
     assert.deepEqual(analyze(a)[key], analyze(b)[key])
+})
+
+test('new learners can start with the easiest available introductory problem', () => {
+  const task = {
+    id: '1-A',
+    title: 'Placement',
+    topic: 'graphs',
+    rating: 1200,
+    tags: ['graphs'],
+    url: 'https://codeforces.com/problemset/problem/1/A',
+  }
+  for (const history of [[], data('unclassified', 900, '00')]) {
+    const input = learner(history, [task])
+    const report = analyze(input)
+    assert.equal(report.source, 'codeforces')
+    assert.equal(report.scenario, 'live')
+    assert.match(report.diagnosis, /placement/)
+    assert.deepEqual(report.path[0].problems, [task])
+    assert.equal(report.comparison.deltaPp, null)
+    assert.equal(report.nodes.find((n) => n.topic === 'graphs').mastery, null)
+  }
+  assert.deepEqual(analyze(learner([], [{ ...task, rating: 3000 }])).path[0].problems, [])
+})
+
+test('fresh practice changes a new learner’s path without fabricating a baseline', () => {
+  const fresh = data('implementation', 800, '110', 'after')
+  const next = { id: '2-B', topic: 'implementation', title: 'Next', rating: 900, url: null }
+  const report = analyze(learner(fresh, [next]))
+  assert.deepEqual(report.path[0].problems, [next])
+  assert.equal(report.comparison.before.attempted, 0)
+  assert.equal(report.comparison.after.solved, 2)
+  assert.equal(report.comparison.deltaPp, null)
+})
+
+test('the live profile gate opts into the pure synchronous contract', () => {
+  assert.equal(supportsLiveProfiles, true)
+  const input = learner(data('binary search', 1000, '001'))
+  const snapshot = structuredClone(input)
+  const result = analyze(input)
+  assert.equal(result.then, undefined)
+  assert.equal(result.handle, input.handle)
+  assert.equal(result.target.topic, 'binary search')
+  assert.deepEqual(input, snapshot)
 })
