@@ -7,6 +7,25 @@ import { normalize } from './normalize.mjs'
 
 const defaultDir = fileURLToPath(new URL('./.cache/plans/', import.meta.url))
 
+// Track the original learning objective separately from the engine's current recommendation.
+function firstPlanComparison(plan, fresh, truncated) {
+  const target = plan.target
+  if (!target?.topic || !Number.isFinite(target.rating) || !['practice','contest'].includes(target.mode)) return null
+  const matches = row => row.topic === target.topic && row.rating === target.rating && row.mode === target.mode
+  function summarize(rows) {
+    const sample = rows.filter(matches)
+    const solved = sample.filter(r => r.solved).length
+    const attempted = sample.length
+    return { attempted, solved, successPct: attempted ? Math.round(100 * solved / attempted) : null }
+  }
+  const before = summarize(plan.baseline)
+  const after = summarize(fresh)
+  const assigned = summarize(fresh.filter(r => plan.assigned.includes(r.id)))
+  const ready = !truncated && before.attempted >= 3 && after.attempted >= 3
+  const deltaPp = ready ? Math.round(100 * (after.solved / after.attempted - before.solved / before.attempted)) : null
+  return { ...target, before, after, assigned, deltaPp }
+}
+
 async function readPlan(path) {
   try {
     const saved = JSON.parse(await readFile(path, 'utf8'))
@@ -78,8 +97,10 @@ export function createProfiles({ client = createClient(), analyzeLive, planDir =
       })
     }
 
+    const { topic, rating, mode } = report.comparison
     const plan = saved ?? await saveFirst(planDir, path, {
-      version: 1, cutoff: at, baseline: history, seen, assigned, truncated: meta.truncated
+      version: 1, cutoff: at, baseline: history, seen, assigned, truncated: meta.truncated,
+      target: { topic, rating, mode }
     })
     // Keep current mastery up to date, but calculate impact against the frozen state at assignment.
     const fresh = history.filter(r => r.period === 'after' && r.firstAt > plan.cutoff)
@@ -92,6 +113,7 @@ export function createProfiles({ client = createClient(), analyzeLive, planDir =
     meta.followUp = fresh.length
     meta.assignedAttempted = fresh.filter(r => plan.assigned.includes(r.id)).length
     meta.truncated ||= plan.truncated
+    meta.firstPlanComparison = firstPlanComparison(plan, fresh, meta.truncated)
     if (meta.truncated) {
       report.evidence = [...report.evidence, 'History reached the import limit. Earlier attempts may be missing.']
       report.comparison = { ...report.comparison, deltaPp: null }

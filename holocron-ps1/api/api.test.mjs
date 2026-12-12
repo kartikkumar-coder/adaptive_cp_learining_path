@@ -217,3 +217,34 @@ test('HTTP to mocked Codeforces adapter and back, including an empty placement p
   assert.equal(report.meta.distinctProblems,0)
   assert.deepEqual(report.meta.assignedIds,['1-A'])
 })
+
+test('first objective stays comparable after the engine switches topics and the server restarts', async t => {
+  const data = fixture([sub(1,'A',-300), sub(2,'B',-200,'WRONG_ANSWER'), sub(3,'C',-100,'WRONG_ANSWER')])
+  let time = now
+  const options = {planDir: await tempPlans(t), client: {load: async () => data}, now: () => time,
+    analyzeLive(input) {
+      const view = analyzeLive(input)
+      const advanced = input.history.some(r => r.period === 'after')
+      view.comparison = {topic: advanced ? 'shortest paths' : 'graphs',
+        rating: advanced ? 1400 : 1200, mode:'practice'}
+      return view
+    }}
+  const initial = await createProfiles(options)('student')
+  assert.equal(initial.meta.firstPlanComparison.after.successPct,null)
+  time += 500
+  data.submissions.push(sub(4,'B',10),sub(5,'D',20),sub(6,'E',30),sub(7,'G',40,'OK','CONTESTANT'))
+  const refresh = createProfiles(options)
+  const partial = await refresh('student')
+  assert.equal(partial.meta.firstPlanComparison.deltaPp,null)
+  data.submissions.push(sub(8,'F',50))
+  const result = await refresh('student')
+  assert.equal(result.comparison.topic,'shortest paths')
+  assert.deepEqual(result.meta.firstPlanComparison,{
+    topic:'graphs',rating:1200,mode:'practice',
+    before:{attempted:3,solved:1,successPct:33},
+    after:{attempted:3,solved:3,successPct:100},
+    assigned:{attempted:2,solved:2,successPct:100},deltaPp:67
+  })
+  data.truncated = true
+  assert.equal((await refresh('student')).meta.firstPlanComparison.deltaPp,null)
+})

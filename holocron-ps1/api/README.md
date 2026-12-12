@@ -3,7 +3,7 @@
 Run these commands from the nested `holocron-ps1` directory with Node 22 or newer. There are no packages to install.
 
 ```powershell
-node --test shared/check.test.mjs api/api.test.mjs
+node --test shared/check.test.mjs api/api.test.mjs api/integration.test.mjs
 node api/check-handle.mjs tourist
 node api/server.mjs
 ```
@@ -11,6 +11,21 @@ node api/server.mjs
 The second command is an independent network smoke test. Replace tourist with any public handle. It prints counts, the latest distinct attempt and the truncation flag, without creating a plan. The tests are offline and never fetch learner records.
 
 ## Integration
+
+The integration suite tests the demo HTTP contract by default. Once the live engine is ready it also passes synthetic Codeforces records through the installed engine, submits an assigned drill in memory and checks repeated refreshes. The frontend test needs the API and Vite servers running. In another terminal, replace the port below with the one Vite printed.
+
+```powershell
+$env:HOLOCRON_WEB_URL = 'http://127.0.0.1:5173'
+node --test api/integration.test.mjs
+```
+
+The frontend check validates HTML and the API proxy. It does not inspect rendered components. A skipped check indicates that the corresponding dependency was unavailable.
+
+### Keeping the original goal visible
+
+For a separate progress panel, read `meta.firstPlanComparison`. It retains the initial topic, rating and mode even if the main recommendation changes. Each of `before`, `after` and `assigned` contains attempted, solved and successPct. The assigned counts are the subset of matched follow-up attempts from the first plan. Never add them to the after counts. The percentage-point change compares all matched attempts and stays null for truncated history or fewer than three problems in either period. This is descriptive evidence. It cannot establish that the plan caused the change. Older saved plans without a target return null.
+
+### Team handoff
 
 - Codex 2 should export `const supportsLiveProfiles = true` as a named export in `engine/analyze.mjs` only after its synchronous analyze function supports live history, sparse inputs and fresh recommendations. Restart the server after integrating. The demo engine intentionally receives no learner records.
 - Gemini should proxy /api to http://127.0.0.1:8787. Use GET /api/demo?scenario=baseline, progress or struggle for the labeled replay. For a real report, call GET /api/profile?handle=NAME. Refresh uses the same route. Never display a replay as a live result.
