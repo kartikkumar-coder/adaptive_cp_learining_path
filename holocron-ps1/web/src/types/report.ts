@@ -41,10 +41,25 @@ export interface ComparisonReport {
   deltaPp: number | null
 }
 
+export interface ReportMeta {
+  stale?: boolean
+  asOf?: string | null
+  offline?: boolean
+  reason?: string | null
+}
+
+export interface NormalizedHealth {
+  reachable: boolean
+  backendReady: boolean | null
+  engineReady: boolean | null
+  message: string | null
+}
+
 export interface AnalysisReport {
   handle: string
   source: string
   scenario: string
+  meta?: ReportMeta
   nodes: GraphNode[]
   edges: ConceptEdge[]
   diagnosis: string

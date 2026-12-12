@@ -22,19 +22,34 @@
 - **Expected Response (`200 OK`):** `AnalysisReport` JSON (see Section 3).
 - **Error Handling:** `400 Bad Request` with `{ "error": "..." }` for unknown scenarios.
 
-### 2.2 `GET /api/profile?handle=<NAME>`
+### 2.2 `GET /api/profile?handle=<NAME>[&offline=1]`
 - **Used by:** `fetchProfileReport()` in `web/src/services/api.ts`
+- **Offline Cache Support (`offline=1`):** For previously analyzed handles (tracked client-side in `localStorage`), the frontend supports requesting `/api/profile?handle=<NAME>&offline=1` via the **"View offline snapshot"** button or **"Load cached snapshot (offline=1)"** recovery button when live requests fail.
 - **Current Starter Behavior:** Returns `501 Not Implemented` with `{ "error": "Live import is pending. Choose the labeled demo." }`.
 - **Frontend Behavior on Error:**
   - `501`: Shows non-blocking info banner ("Live Codeforces import is pending") with a manual "Try synthetic demo" button. **Never** silently substitutes demo data for a live profile request.
   - `400` / `404`: Shows "Could not load that handle" with the server's `error` message.
-  - `429` / `502` / `503` / `500`: Shows server error message with Retry/Demo option.
+  - `429` / `502` / `503` / `500`: Shows server error message with Retry/Offline Snapshot/Demo option.
   - Network unreachable: Shows "API server is unreachable" instructing the user to run `node api/server.mjs`.
 - **Expected Success Response (`200 OK`):** Same `AnalysisReport` JSON shape as `/api/demo`, with:
   - `source`: `"codeforces"` (any value other than `"synthetic"` hides the demo replay controls and switches the banner to `"Live Codeforces profile"`).
   - `scenario`: `"live"` (or current mode string).
+  - `meta` (optional): `{ stale?: boolean, asOf?: string | null, offline?: boolean, reason?: string | null }`. When `meta.stale` or `meta.offline` is `true`, the UI renders an offline/stale status banner displaying `meta.asOf`.
 
-### 2.3 Google Authentication Endpoints (Optional / Recommended for Backend)
+### 2.3 `GET /api/health`
+- **Used by:** `fetchHealthStatus()` in `web/src/services/api.ts` (called on mount and Refresh).
+- **Expected Response (`200 OK`):**
+  ```json
+  {
+    "ok": true,
+    "backend": { "ready": true },
+    "engine": { "ready": true },
+    "message": "Optional status note"
+  }
+  ```
+  (Also accepts boolean `backend` / `engine` flags or `{ "status": "ok" }`. If `/api/health` returns `404` or `501`, the frontend displays `"API connected (/api/health pending)"`.)
+
+### 2.4 Google Authentication Endpoints (Optional / Recommended for Backend)
 Implemented in `web/src/services/googleAuth.ts` using **Google Identity Services (OIDC)**:
 
 | Method & Path | Request | Expected Response | Notes |

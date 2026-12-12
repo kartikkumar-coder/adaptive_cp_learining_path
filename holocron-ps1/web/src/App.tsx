@@ -11,20 +11,58 @@ import {
   ExternalLink,
   BookOpen,
   Lock,
+  WifiOff,
+  Activity,
+  Clock,
 } from 'lucide-react'
-import { ApiError, fetchDemoReport, fetchProfileReport } from './services/api'
+import { ApiError, fetchDemoReport, fetchHealthStatus, fetchProfileReport } from './services/api'
 import { restoreSession } from './services/googleAuth'
-import type { AnalysisReport, DemoScenario, GoogleUser } from './types/report'
+import type { AnalysisReport, DemoScenario, GoogleUser, NormalizedHealth } from './types/report'
 import { GoogleAuthControl } from './components/GoogleAuthControl'
 import { ConceptGraph } from './components/ConceptGraph'
 import { LearningPath } from './components/LearningPath'
 import { ComparisonCard } from './components/ComparisonCard'
 
 const HANDLE_REGEX = /^[A-Za-z0-9_.-]{3,24}$/
+const ANALYZED_HANDLES_KEY = 'holocron.analyzed.handles.v1'
 
 type ActiveSourceMode =
   | { kind: 'demo'; scenario: DemoScenario }
-  | { kind: 'profile'; handle: string }
+  | { kind: 'profile'; handle: string; offline?: boolean }
+
+function loadRememberedHandles(): string[] {
+  try {
+    const raw = localStorage.getItem(ANALYZED_HANDLES_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed.filter((h): h is string => typeof h === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+function rememberAnalyzedHandle(handle: string): string[] {
+  const normalized = handle.trim().toLowerCase()
+  const existing = loadRememberedHandles()
+  if (existing.includes(normalized)) return existing
+  const next = [normalized, ...existing].slice(0, 20)
+  try {
+    localStorage.setItem(ANALYZED_HANDLES_KEY, JSON.stringify(next))
+  } catch {
+    // Ignore storage quota errors
+  }
+  return next
+}
+
+function formatAsOf(asOf?: string | null): string {
+  if (!asOf) return 'Unknown timestamp'
+  const date = new Date(asOf)
+  if (Number.isNaN(date.getTime())) return asOf
+  return date.toLocaleString(undefined, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  })
+}
 
 function validateHandle(value: string): string | null {
   const trimmed = value.trim()
@@ -46,9 +84,20 @@ export default function App() {
   const [selectedTopic, setSelectedTopic] = useState<string>('')
   const [loading, setLoading] = useState<boolean>(true)
   const [apiError, setApiError] = useState<ApiError | null>(null)
+  const [health, setHealth] = useState<NormalizedHealth | null>(null)
+  const [rememberedHandles, setRememberedHandles] = useState<string[]>(() => loadRememberedHandles())
   const [announcement, setAnnouncement] = useState<string>('')
 
   const abortRef = useRef<AbortController | null>(null)
+
+  const checkHealth = useCallback(async () => {
+    try {
+      const status = await fetchHealthStatus()
+      setHealth(status)
+    } catch {
+      // Ignore abort
+    }
+  }, [])
 
   const loadReport = useCallback(async (target: ActiveSourceMode) => {
     abortRef.current?.abort()
@@ -63,9 +112,15 @@ export default function App() {
       const data =
         target.kind === 'demo'
           ? await fetchDemoReport(target.scenario, controller.signal)
-          : await fetchProfileReport(target.handle, controller.signal)
+          : await fetchProfileReport(target.handle, {
+              offline: target.offline,
+              signal: controller.signal,
+            })
 
       setReport(data)
+      if (target.kind === 'profile' && data.source !== 'synthetic') {
+        setRememberedHandles(rememberAnalyzedHandle(data.handle || target.handle))
+      }
       setSelectedTopic((prev) => {
         if (prev && data.nodes.some((n) => n.topic === prev)) return prev
         return data.path[0]?.topic ?? data.nodes[0]?.topic ?? ''
@@ -79,6 +134,8 @@ export default function App() {
               ? 'Replayed three unsuccessful attempts. Recommendation adjusted.'
               : 'Loaded baseline synthetic demo.'
         setAnnouncement(label)
+      } else if (target.offline || data.meta?.stale || data.meta?.offline) {
+        setAnnouncement(`Loaded offline cached snapshot for ${data.handle}.`)
       } else {
         setAnnouncement(`Loaded adaptive learning path for ${data.handle}.`)
       }
@@ -104,9 +161,10 @@ export default function App() {
     restoreSession().then((restored) => {
       if (restored) setUser(restored)
     })
+    checkHealth()
     loadReport({ kind: 'demo', scenario: 'baseline' })
     return () => abortRef.current?.abort()
-  }, [loadReport])
+  }, [checkHealth, loadReport])
 
   const handleAnalyzeSubmit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -133,6 +191,7 @@ export default function App() {
   }
 
   const handleRefresh = () => {
+    checkHealth()
     loadReport(mode)
   }
 
@@ -143,6 +202,14 @@ export default function App() {
   }
 
   const isDemo = report?.source === 'synthetic'
+  const isOfflineOrStale =
+    Boolean(report?.meta?.stale) ||
+    Boolean(report?.meta?.offline) ||
+    (mode.kind === 'profile' && Boolean(mode.offline))
+  const currentHandleNorm =
+    mode.kind === 'profile' ? mode.handle.trim().toLowerCase() : handleInput.trim().toLowerCase()
+  const canTryOfflineCache =
+    Boolean(currentHandleNorm) && rememberedHandles.includes(currentHandleNorm)
   const firstStage = report?.path[0] ?? null
   const isNewLearner =
     report !== null &&
@@ -272,14 +339,82 @@ export default function App() {
           </section>
         )}
 
-        {/* Real Profile Context Pill */}
-        {report && !isDemo && (
-          <div className="profile-banner">
-            <span className="badge badge-good">Live Codeforces profile</span>
-            <span>
-              Viewing <strong>{report.handle}</strong> ({report.source})
-            </span>
-          </div>
+        {/* Real Profile Context Pill & Health Readiness */}
+        <div className="status-strip">
+          {report && !isDemo && (
+            <div className="profile-banner">
+              <span className={`badge ${isOfflineOrStale ? 'badge-warn' : 'badge-good'}`}>
+                {isOfflineOrStale ? 'Offline / cached profile' : 'Live Codeforces profile'}
+              </span>
+              <span>
+                Viewing <strong>{report.handle}</strong> ({report.source})
+              </span>
+              {!isOfflineOrStale && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() =>
+                    loadReport({ kind: 'profile', handle: report.handle, offline: true })
+                  }
+                  disabled={loading}
+                >
+                  <WifiOff size={13} aria-hidden="true" />
+                  View offline snapshot
+                </button>
+              )}
+            </div>
+          )}
+
+          {health && (
+            <div className="health-pill" title={health.message ?? 'Backend and engine readiness from /api/health'}>
+              <Activity size={13} aria-hidden="true" />
+              <span>
+                {!health.reachable
+                  ? 'Backend unreachable'
+                  : health.backendReady === null && health.engineReady === null
+                    ? 'API connected (/api/health pending)'
+                    : health.backendReady && health.engineReady
+                      ? 'Backend & Engine ready'
+                      : `Backend: ${health.backendReady ? 'ready' : 'not ready'} · Engine: ${health.engineReady ? 'ready' : 'not ready'}`}
+              </span>
+            </div>
+          )}
+        </div>
+
+        {/* Offline / Stale Status Banner using meta.stale and meta.asOf */}
+        {report && isOfflineOrStale && (
+          <section className="offline-banner" role="status" aria-label="Offline status">
+            <div className="offline-banner-main">
+              <WifiOff size={18} aria-hidden="true" className="offline-icon" />
+              <div>
+                <strong>
+                  {report.meta?.stale
+                    ? 'Showing stale cached analysis'
+                    : 'Offline snapshot mode'}
+                </strong>
+                <div className="offline-meta-line">
+                  <Clock size={13} aria-hidden="true" />
+                  <span>
+                    As of: <code>{formatAsOf(report.meta?.asOf)}</code>
+                  </span>
+                  {report.meta?.reason && <span>· {report.meta.reason}</span>}
+                </div>
+              </div>
+            </div>
+            {mode.kind === 'profile' && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() =>
+                  loadReport({ kind: 'profile', handle: mode.handle, offline: false })
+                }
+                disabled={loading}
+              >
+                <RefreshCw size={13} aria-hidden="true" />
+                Retry live fetch
+              </button>
+            )}
+          </section>
         )}
 
         {/* API Error / 501 / Offline Alert */}
@@ -301,10 +436,24 @@ export default function App() {
               </h2>
               <p>{apiError.message}</p>
             </div>
-            <button type="button" className="btn btn-primary btn-sm" onClick={handleTryDemo}>
-              <Play size={14} aria-hidden="true" />
-              Try synthetic demo
-            </button>
+            <div className="alert-actions">
+              {canTryOfflineCache && mode.kind === 'profile' && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() =>
+                    loadReport({ kind: 'profile', handle: mode.handle, offline: true })
+                  }
+                >
+                  <WifiOff size={14} aria-hidden="true" />
+                  Load cached snapshot (offline=1)
+                </button>
+              )}
+              <button type="button" className="btn btn-primary btn-sm" onClick={handleTryDemo}>
+                <Play size={14} aria-hidden="true" />
+                Try synthetic demo
+              </button>
+            </div>
           </section>
         )}
 

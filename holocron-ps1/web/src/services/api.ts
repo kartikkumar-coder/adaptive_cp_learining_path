@@ -1,4 +1,4 @@
-import type { AnalysisReport, DemoScenario } from '../types/report'
+import type { AnalysisReport, DemoScenario, NormalizedHealth } from '../types/report'
 
 export type ApiErrorKind = 'not_implemented' | 'invalid_input' | 'offline' | 'server_error'
 
@@ -72,8 +72,78 @@ export function fetchDemoReport(
 
 export function fetchProfileReport(
   handle: string,
-  signal?: AbortSignal,
+  options?: { offline?: boolean; signal?: AbortSignal },
 ): Promise<AnalysisReport> {
   const params = new URLSearchParams({ handle: handle.trim() })
-  return requestJson<AnalysisReport>(`/api/profile?${params.toString()}`, signal)
+  if (options?.offline) {
+    params.set('offline', '1')
+  }
+  return requestJson<AnalysisReport>(`/api/profile?${params.toString()}`, options?.signal)
+}
+
+function readReadyFlag(val: unknown): boolean | null {
+  if (typeof val === 'boolean') return val
+  if (val && typeof val === 'object' && 'ready' in val && typeof (val as { ready: unknown }).ready === 'boolean') {
+    return (val as { ready: boolean }).ready
+  }
+  return null
+}
+
+export async function fetchHealthStatus(signal?: AbortSignal): Promise<NormalizedHealth> {
+  try {
+    const res = await fetch('/api/health', {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal,
+    })
+
+    if (res.status === 404 || res.status === 501) {
+      return {
+        reachable: true,
+        backendReady: null,
+        engineReady: null,
+        message: 'Health endpoint not yet implemented',
+      }
+    }
+
+    let payload: Record<string, unknown> | null = null
+    try {
+      payload = (await res.json()) as Record<string, unknown>
+    } catch {
+      payload = null
+    }
+
+    const okFlag =
+      payload && typeof payload.ok === 'boolean'
+        ? payload.ok
+        : payload && typeof payload.status === 'string'
+          ? payload.status === 'ok' || payload.status === 'ready'
+          : res.ok
+
+    const backendReady = payload ? (readReadyFlag(payload.backend) ?? okFlag) : res.ok
+    const engineReady = payload ? (readReadyFlag(payload.engine) ?? okFlag) : res.ok
+    const message =
+      payload && typeof payload.message === 'string'
+        ? payload.message
+        : payload && typeof payload.error === 'string'
+          ? payload.error
+          : null
+
+    return {
+      reachable: true,
+      backendReady,
+      engineReady,
+      message,
+    }
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw err
+    }
+    return {
+      reachable: false,
+      backendReady: false,
+      engineReady: false,
+      message: 'API server unreachable',
+    }
+  }
 }
