@@ -5,6 +5,13 @@ interface LearningPathProps {
   stages: PathStage[]
 }
 
+function getDifficultyTierClass(rating: number | null): string {
+  if (rating === null) return 'tier-neutral'
+  if (rating <= 1100) return 'tier-intro'
+  if (rating <= 1300) return 'tier-mid'
+  return 'tier-stretch'
+}
+
 export function LearningPath({ stages }: LearningPathProps) {
   if (stages.length === 0) {
     return (
@@ -32,11 +39,15 @@ export function LearningPath({ stages }: LearningPathProps) {
 
       <ol className="stage-list">
         {stages.map((stage, index) => (
-          <li key={`${stage.topic}-${stage.rating ?? 'na'}-${index}`} className="stage-card">
+          <li
+            key={`${stage.topic}-${stage.rating ?? 'na'}-${index}`}
+            className="stage-card"
+            style={{ animationDelay: `${index * 60}ms` }}
+          >
             <div className="stage-top">
               <span className="stage-number">Stage {index + 1}</span>
               <span className="stage-topic">{stage.topic}</span>
-              <span className="rating-pill">
+              <span className={`rating-pill ${getDifficultyTierClass(stage.rating)}`}>
                 {stage.rating !== null ? `Rating ${stage.rating}` : 'Unrated'}
               </span>
             </div>

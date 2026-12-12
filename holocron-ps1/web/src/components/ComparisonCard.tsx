@@ -1,5 +1,6 @@
 import { ArrowRight, TrendingUp, TrendingDown, Minus } from 'lucide-react'
 import type { ComparisonReport } from '../types/report'
+import { useCountUp } from '../hooks/useCountUp'
 
 interface ComparisonCardProps {
   comparison: ComparisonReport | null
@@ -28,6 +29,10 @@ function formatDelta(deltaPp: number | null): {
 }
 
 export function ComparisonCard({ comparison, isDemo }: ComparisonCardProps) {
+  const animatedBeforePct = useCountUp(comparison?.before.successPct ?? null)
+  const animatedAfterPct = useCountUp(comparison?.after.successPct ?? null)
+  const animatedDelta = useCountUp(comparison?.deltaPp ?? null)
+
   if (!comparison) {
     return (
       <section className="card" aria-labelledby="comparison-heading">
@@ -41,7 +46,7 @@ export function ComparisonCard({ comparison, isDemo }: ComparisonCardProps) {
     )
   }
 
-  const delta = formatDelta(comparison.deltaPp)
+  const delta = formatDelta(animatedDelta)
   const pendingReason = comparison.before.attempted === 0
     ? 'No matching baseline attempts are available for this comparison.'
     : comparison.after.attempted === 0
@@ -72,8 +77,14 @@ export function ComparisonCard({ comparison, isDemo }: ComparisonCardProps) {
             {comparison.before.attempted ? `${comparison.before.solved}/${comparison.before.attempted}` : '—'}
           </strong>
           <span className="comparison-sub">
-            {formatPct(comparison.before.successPct)}
+            {formatPct(animatedBeforePct)} solved
           </span>
+          <div className="progress-track progress-track-sm" aria-hidden="true">
+            <div
+              className="progress-fill bar-neutral"
+              style={{ width: `${comparison.before.successPct ?? 0}%` }}
+            />
+          </div>
         </div>
 
         <ArrowRight className="comparison-arrow" size={18} aria-hidden="true" />
@@ -84,8 +95,24 @@ export function ComparisonCard({ comparison, isDemo }: ComparisonCardProps) {
             {comparison.after.attempted ? `${comparison.after.solved}/${comparison.after.attempted}` : '—'}
           </strong>
           <span className="comparison-sub">
+<<<<<<< HEAD
             {formatPct(comparison.after.successPct)}
+=======
+            {formatPct(animatedAfterPct)} solved
+>>>>>>> b1153d5 (feat(web): add dark mode, 4 background themes, and meaningful animations)
           </span>
+          <div className="progress-track progress-track-sm" aria-hidden="true">
+            <div
+              className={`progress-fill ${
+                comparison.deltaPp !== null && comparison.deltaPp > 0
+                  ? 'bar-good'
+                  : comparison.deltaPp !== null && comparison.deltaPp < 0
+                    ? 'bar-low'
+                    : 'bar-neutral'
+              }`}
+              style={{ width: `${comparison.after.successPct ?? 0}%` }}
+            />
+          </div>
         </div>
       </div>
 
