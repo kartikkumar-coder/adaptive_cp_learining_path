@@ -55,6 +55,31 @@ export interface NormalizedHealth {
   message: string | null
 }
 
+export interface EdgeReason {
+  from: string
+  to: string
+  reason: string
+}
+
+export interface TargetInfo {
+  topic: string
+  rating: number | null
+  mode: string
+}
+
+export interface PrerequisiteCheck {
+  topic: string
+  rating: number | null
+  mode: string
+  prior: 'unknown' | 'strong' | 'weak' | 'mixed' | string
+  result: 'pending' | 'advance' | 'lower' | 'repeat' | 'recovered' | string
+  ready: boolean
+  fresh: number
+  solved: number
+  attempted: number
+  lastThreeSolved: number
+}
+
 export interface AnalysisReport {
   handle: string
   source: string
@@ -62,10 +87,14 @@ export interface AnalysisReport {
   meta?: ReportMeta
   nodes: GraphNode[]
   edges: ConceptEdge[]
+  edgeReasons?: EdgeReason[]
   diagnosis: string
   evidence: string[]
   path: PathStage[]
   comparison: ComparisonReport | null
+  transfer?: ComparisonReport | null
+  target?: TargetInfo
+  checks?: PrerequisiteCheck[]
 }
 
 export interface GoogleUser {
