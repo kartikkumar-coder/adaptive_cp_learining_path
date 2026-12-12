@@ -6,6 +6,39 @@ import { createClient, validateHandle, ApiError } from './codeforces.mjs'
 import { normalize } from './normalize.mjs'
 
 const defaultDir = fileURLToPath(new URL('./.cache/plans/', import.meta.url))
+const maxSnapshotAge = 86400
+
+// Store the latest completed report separately so a refresh never rewrites the baseline.
+async function saveReport(path, report) {
+  const tmp = path + '.' + randomUUID() + '.tmp'
+  try {
+    await writeFile(tmp, JSON.stringify(report), { flag: 'wx', mode: 0o600 })
+    await rename(tmp, path)
+  } finally {
+    await unlink(tmp).catch(() => {})
+  }
+}
+
+async function readReport(path, key, plan, now, reason) {
+  if (!plan) return null
+  let report
+  try {
+    report = JSON.parse(await readFile(path, 'utf8'))
+  } catch {
+    return null
+  }
+  const at = report?.meta?.asOf
+  if (!Number.isSafeInteger(at) || at > now || now - at > maxSnapshotAge ||
+      report.meta.cutoff !== plan.cutoff || at < plan.cutoff || report.meta.stale !== false ||
+      report.source !== 'codeforces' || report.scenario !== 'live' ||
+      typeof report.handle !== 'string' || report.handle.toLowerCase() !== key ||
+      !Array.isArray(report.evidence) || !Array.isArray(report.nodes) || !Array.isArray(report.path)) return null
+  const timestamp = new Date(at * 1000).toISOString()
+  const label = reason === 'offline' ? 'Offline mode' : 'Codeforces unavailable'
+  const message = label + '. Saved report from ' + timestamp + '. New attempts are not included.'
+  return { ...report, evidence: [message, ...report.evidence],
+    meta: { ...report.meta, stale: true, ageSeconds: now - at, cacheReason: reason } }
+}
 
 // Track the original learning objective separately from the engine's current recommendation.
 function firstPlanComparison(plan, fresh, truncated) {
@@ -60,10 +93,26 @@ export function createProfiles({ client = createClient(), analyzeLive, planDir =
   now = () => Math.floor(Date.now() / 1000) } = {}) {
   const pending = new Map()
 
-  async function build(handle, key) {
+  async function build(handle, key, offline) {
     const path = join(planDir, createHash('sha256').update(key).digest('hex') + '.json')
+    const snapshot = path + '.report'
     const saved = await readPlan(path)
-    const data = await client.load(handle)
+    if (offline) {
+      const cached = await readReport(snapshot, key, saved, now(), 'offline')
+      if (cached) return cached
+      throw new ApiError(404, 'No saved profile from the last 24 hours. Connect to Codeforces or try the demo.')
+    }
+    let data
+    try {
+      data = await client.load(handle)
+    } catch (error) {
+      if (error instanceof ApiError && [429,502,503,504].includes(error.status)) {
+        const cached = await readReport(snapshot, key, saved, now(), error.status)
+        if (cached) return cached
+      }
+      if (error instanceof ApiError && error.status === 404) await unlink(snapshot).catch(() => {})
+      throw error
+    }
     const at = now()
     const { history, catalog, seen } = normalize(data, at, saved?.cutoff ?? at)
     const meta = { truncated: Boolean(data.truncated), submissions: data.submissions.length,
@@ -81,7 +130,8 @@ export function createProfiles({ client = createClient(), analyzeLive, planDir =
       throw new ApiError(422, 'No graded attempts in completed contests or practice yet. Try a placement task first.')
     }
     if (report?.source !== 'codeforces' || report.scenario !== 'live' || report.handle !== handle ||
-        !Array.isArray(report.path) || !Array.isArray(report.nodes) || !report.comparison) {
+        !Array.isArray(report.path) || !Array.isArray(report.nodes) || !Array.isArray(report.evidence) ||
+        !report.comparison || report.path.some(stage => !Array.isArray(stage?.problems))) {
       throw new ApiError(502, 'Live analysis returned an incompatible report.')
     }
 
@@ -118,13 +168,23 @@ export function createProfiles({ client = createClient(), analyzeLive, planDir =
       report.evidence = [...report.evidence, 'History reached the import limit. Earlier attempts may be missing.']
       report.comparison = { ...report.comparison, deltaPp: null }
     }
-    return { ...report, meta }
+    meta.asOf = at
+    meta.stale = false
+    const result = { ...report, meta }
+    try {
+      await saveReport(snapshot, result)
+    } catch {
+      result.evidence = [...report.evidence, 'Could not save this update for offline use.']
+      meta.snapshotWriteFailed = true
+    }
+    return result
   }
 
-  return function profile(handle) {
+  return function profile(handle, {offline = false} = {}) {
     validateHandle(handle)
     if (!analyzeLive) throw new ApiError(501, 'Live recommendations are pending engine integration. Try the labeled demo.')
     const key = handle.toLowerCase()
+    if (offline) return build(handle, key, true)
     if (!pending.has(key)) {
       if (pending.size >= 4) throw new ApiError(503, 'Import queue busy. Retry shortly.')
       pending.set(key, build(handle, key).finally(() => pending.delete(key)))
