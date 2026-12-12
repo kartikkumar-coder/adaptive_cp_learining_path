@@ -2,6 +2,14 @@
 
 The synchronous `analyze(input)` export implements the team's [shared contract](../CONTRACT.md) in Node 22+. It makes no network calls, reads no user files and has no runtime dependencies. Calling it twice with identical input returns equivalent reports.
 
+## First-submission practice
+
+Repeated failures take priority. Otherwise, group the latest 100 rated practice tasks by topic and rating. A group qualifies when at least four of its latest five were solved and at least three required resubmission before acceptance. One difficult task counts only once. The most qualifying retries wins, with recency breaking ties. A learner advances after two first-try solves in three new tasks at that level. These are coaching heuristics. Submission history cannot reveal why a solution failed.
+
+## Historical replay
+
+Run `node engine/replay.mjs` from the project folder containing api and engine. It reads existing local baseline files and prints aggregate counts without handles. After the first 40 tasks, it makes a recommendation before each complete block of 20 new problems. It excludes earlier attempts whose recorded outcome came after the cutoff and checks for later practice at the recommended topic and exact difficulty. Missing matches are unobserved outcomes. Repeated windows from the same profile are correlated, and learners chose these problems independently. This is a coverage check, not a causal evaluation or an accuracy score.
+
 ## Integration
 
 The named export `supportsLiveProfiles = true` enables the backend profile endpoint. It expects normalized records under the shared contract. New learners start with an introductory task up to rating 1200 when available. Unclassified attempts count in the statistics and do not define a practice topic.

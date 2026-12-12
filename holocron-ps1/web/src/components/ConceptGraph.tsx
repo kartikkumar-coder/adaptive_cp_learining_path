@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react'
 import { GitBranch, List, Clock, RotateCcw, AlertCircle, CheckCircle2 } from 'lucide-react'
-import type { ConceptEdge, GraphNode } from '../types/report'
+import type { AnalysisReport, ConceptEdge, GraphNode } from '../types/report'
 import { useCountUp } from '../hooks/useCountUp'
 
 interface ConceptGraphProps {
+  report: AnalysisReport
   nodes: GraphNode[]
   edges: ConceptEdge[]
   selectedTopic: string
@@ -116,12 +117,21 @@ function layoutGraph(nodes: GraphNode[], edges: ConceptEdge[]) {
 }
 
 export function ConceptGraph({
+  report,
   nodes,
   edges,
   selectedTopic,
   onSelectTopic,
 }: ConceptGraphProps) {
-  const [viewMode, setViewMode] = useState<'graph' | 'list'>('graph')
+  const [viewMode, setViewMode] = useState<'route' | 'graph' | 'list'>(report.target ? 'route' : 'graph')
+  const route = [...(report.checks ?? [])].reverse().map(c => ({
+    ...c, goal: false,
+  }))
+  if (report.target) route.push({
+    ...report.target, goal: true, ready: false,
+    attempted: report.transfer?.before.attempted ?? 0, solved: report.transfer?.before.solved ?? 0,
+    fresh: 0, lastThreeSolved: 0,
+  })
 
   const layout = useMemo(() => layoutGraph(nodes, edges), [nodes, edges])
   const nodeByTopic = useMemo(() => {
@@ -151,15 +161,20 @@ export function ConceptGraph({
 
   return (
     <section className="card" aria-labelledby="graph-heading">
-      <div className="card-header">
+      <div className="card-header" style={{flexWrap: 'wrap'}}>
         <div>
           <h2 id="graph-heading">Concept Prerequisite Map</h2>
           <p className="card-subtitle">
-            Select a concept to inspect solve rate, retries, and estimated retry span.
+            Select a step for its full history. Map shows all {nodes.length} concepts.
           </p>
         </div>
 
         <div className="segmented-control" role="group" aria-label="Graph view mode">
+          {route.length > 0 && (
+            <button type="button" className={`seg-btn ${viewMode === 'route' ? 'is-active' : ''}`}
+              onClick={() => { setViewMode('route'); onSelectTopic(report.path[0]?.topic ?? route[0].topic) }}
+              aria-pressed={viewMode === 'route'}>My path</button>
+          )}
           <button
             type="button"
             className={`seg-btn ${viewMode === 'graph' ? 'is-active' : ''}`}
@@ -181,12 +196,37 @@ export function ConceptGraph({
         </div>
       </div>
 
-      {viewMode === 'graph' ? (
+      {viewMode === 'route' ? (
+        <ol className="focus-route" aria-label="Recommended concept sequence">
+          {route.map((step, i) => {
+            const next = route[i+1]
+            const relation = report.edgeReasons?.find(e => e.from === step.topic && e.to === next?.topic)
+            const current = report.path[0]?.topic === step.topic
+            return <li key={step.topic}>
+              <button type="button" aria-pressed={selectedNode?.topic === step.topic}
+                onClick={() => onSelectTopic(step.topic)}>
+                <span className="route-label">{step.goal ? 'Goal' : 'Prerequisite'}</span>
+                <strong>{step.topic}</strong>
+                {current ? <span className="badge badge-neutral">Next · {report.path[0].rating}</span>
+                  : step.ready ? <span className="badge badge-good">Ready to advance</span> : null}
+                <span className="route-score">
+                  {step.attempted ? `Baseline · ${step.solved}/${step.attempted} solved at ${step.rating} in ${step.mode}`
+                    : 'No matched baseline attempts'}
+                </span>
+                {step.fresh > 0 && <span className="route-score">
+                  Recent practice · {step.lastThreeSolved}/{Math.min(3,step.fresh)} solved at {step.rating}
+                </span>}
+              </button>
+              {relation && <p><span aria-hidden="true">↓</span>{relation.reason}</p>}
+            </li>
+          })}
+        </ol>
+      ) : viewMode === 'graph' ? (
         <div className="graph-canvas-wrap">
           <svg
             viewBox={`0 0 ${layout.width} ${layout.height}`}
             className="concept-svg"
-            role="img"
+            role="group"
             aria-label={`Prerequisite graph with ${nodes.length} concepts and ${edges.length} directed edges`}
           >
             <defs>
@@ -340,7 +380,7 @@ export function ConceptGraph({
       {selectedNode && (
         <div className="concept-detail" aria-live="polite">
           <div className="concept-detail-header">
-            <h3>{selectedNode.topic}</h3>
+            <h3>{selectedNode.topic} · All ratings</h3>
             <span className={`badge ${getMasteryTone(selectedNode).toneClass}`}>
               {getMasteryTone(selectedNode).label}
               {animatedMastery !== null ? ` · ${animatedMastery}% mastery` : ''}
