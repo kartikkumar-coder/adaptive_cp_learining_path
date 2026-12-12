@@ -37,7 +37,7 @@ type Report = {handle:string;source:"codeforces"|"synthetic";scenario:string;met
   target:Band;checks:Check[];v3:Insights}
 type Rates = Counts & {firstTryPct:N;averageRetries:N;medianSolvedRating:N}
 type Range = {min:number;max:number;levels:number[]}
-type Profile = Rates & {rating:N;maxRating:N;topics:(Rates & {topic:string;mastery:N;state:"strong"|"weak"|"mixed"|"unknown"})[];
+type Profile = Rates & {rating:N;maxRating:N;measuredSolves:number;meanStudyMinutes:N;reportedAbandonments:N;topics:(Rates & {topic:string;mastery:N;state:"strong"|"weak"|"mixed"|"unknown"})[];
   difficulty:(Rates & {rating:number})[];practice:Rates;contest:Rates;
   comfortable:Range|null;challenging:Range|null;activeDays28:N;weeklyActivity:number[]|null;
   trend:{earlier:Rates;recent:Rates;deltaPp:N}}
@@ -78,3 +78,23 @@ GET /api/profile?handle=
 ~~~
 
 All non-2xx responses use {"error":"message"}. 400 invalid input, 404 missing route, handle or cache, 405 method, 422 no placement, 429 upstream throttle, 500 engine or storage failure, 501 missing live engine, 502 invalid import or output, 503 busy or unavailable, 504 timeout. Transient upstream failures can return a labeled saved report with HTTP 200.
+
+## Twin and progress examples for Gemini
+
+The following is the full comparison object from GET /api/twins. Use the actual reports in learners for the cards. Never branch on a learner name. A complete offline response is included in [examples/twins.json](examples/twins.json).
+
+~~~json
+{"rating":1350,"target":"shortest paths","targetSuccessPct":[0,0],"prerequisiteSuccessPct":[20,100],"causes":["foundation","target"],"nextTopics":["graphs","shortest paths"],"explanation":"synthetic_A solved 20% of independent graphs tasks. First stage: graphs at 1200. synthetic_B solved 100% of independent graphs tasks. First stage: shortest paths at 1300."}
+~~~
+
+For GET /api/demo?scenario=progress the frozen graph checkpoint has 1/5 before and 3/3 after, a tentative +80 pp. Transfer remains pending. For the synthetic struggle replay it is −20 pp. Render missing measurements as “Not enough evidence”. Keep the synthetic badge on all demos, including twins.
+
+## Measurement and storage rules
+
+1. Existing stats and paths retain the [V1 meanings](../CONTRACT.md). A band matches primary topic, mode and exact rating. node.mastery smooths the last five outcomes. confidence is an evidence-size label. checks record the independent prior, latest result and fresh count. Paths, weeks and reports can have empty problem arrays. Blank evidence is never a 0% success rate.
+2. Current and peak ratings use Codeforces user.info, cached five minutes. A failed optional lookup yields null. Levels need five attempts. Comfortable means at least 70% solved, challenging means at least 30% but below 70%. Ranges may be discontinuous. Topic states need three attempts and a classified topic. Strong starts at mastery 70, weak is below 45 and mixed covers the rest. Prerequisite thresholds are separate.
+3. First-try accuracy counts accepted first submissions divided by all attempted problems. The earlier half of history has floor(n/2) distinct problems, ordered by first judged submission. Its contrast with the remaining half is descriptive and suppressed for small or truncated samples. Activity counts UTC dates of graded submissions through first acceptance. No timestamp evidence yields null.
+4. The engine accepts optional positive studyMinutes on solved history records and Boolean abandoned annotations. measuredSolves and meanStudyMinutes count and average measured solves. reportedAbandonments counts explicitly marked unsolved tasks or returns null without annotations. Codeforces supplies neither. For three or more measured solves at a matching topic and level, estimatedMinutes uses median minutes times task count, rounded. The default per-day maximum is floor(minutes / 30) bounded to 1–4. The budget is a planning heuristic.
+5. The original intervention and advanced goal are saved independently on first load. Progress uses distinct fresh attempts only, including unassigned problems, excluding cross-period updates. Active assignments and completed IDs persist. A completed day has completedIds and no new problems. The weekly list is an adaptive schedule, separate from the original three-stage meta.assignedIds. Progress snapshots record changes to counts, first-try accuracy, rating or truncation. A later solve of an old problem updates current stats only.
+6. V3 progress status uses the smaller matched sample. Below 3 is pending, 3–9 tentative, 10+ descriptive. A truncated import overrides these labels. difficultyDelta needs three rated solves in each period. Raw rates and medians may still be shown with their sample sizes. A rise in median difficulty alone cannot demonstrate learning. Unrated and unclassified records are excluded from V3 matched evaluation. Older saved plans lacking an advanced goal fall back to the current target.
+7. The API stores the first plan, a training journal and the latest report in api/.cache/plans. Keep the directory private and run one server process per directory. The offline age limit does not delete local history. Profile responses are not an authentication mechanism. Do not expose this local server publicly without additional access controls.
