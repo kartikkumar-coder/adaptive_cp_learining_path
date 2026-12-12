@@ -16,6 +16,28 @@ function targetFor(rows, catalog) {
   const goals = struggling.filter((b) => !prerequisites.has(b.topic))
   goals.sort((a, b) => a.mastery - b.mastery || b.attempted - a.attempted || a.rating - b.rating)
   if (goals.length) return { ...goals[0], kind: 'gap' }
+  // Prefer a repeatable first-submission pattern over simply picking the last task.
+  // Restrict this to a single practice band. One long debugging session counts once.
+  const recentBands = new Map()
+  for (const row of rows.filter(rated).filter(r => r.mode === 'practice').slice(-100)) {
+    const key = JSON.stringify([row.topic, row.rating])
+    if (!recentBands.has(key)) recentBands.set(key, [])
+    recentBands.get(key).push(row)
+  }
+  let best
+  for (const group of recentBands.values()) {
+    const recent = group.slice(-5)
+    if (recent.length < 5 || recent.some(r => !Number.isInteger(r.retries) || r.retries < 0)) continue
+    const retried = recent.filter(r => r.solved && r.retries > 0).length
+    const solved = recent.filter(r => r.solved).length
+    if (retried < 3 || solved < 4) continue
+    const last = recent.at(-1)
+    const position = rows.lastIndexOf(last)
+    if (!best || retried > best.retried || (retried === best.retried && position > best.position)) {
+      best = { topic:last.topic, rating:last.rating, mode:last.mode, kind:'retry', retried, solved, position }
+    }
+  }
+  if (best) return best
   const last = rows.filter(rated).at(-1)
   if (last) return { topic: last.topic, rating: last.rating, mode: last.mode, kind: 'check' }
   const available = catalog.filter(rated).sort((a, b) => a.rating - b.rating)
@@ -151,7 +173,18 @@ function stages(goal, focus, follow, checks) {
   }
   const trial = follow.filter((r) => r.topic === topic && r.mode === 'practice' && rated(r))
   const recentLevel = trial.at(-1)?.rating
-  const outcome = checkpoint(trial.filter((r) => r.rating === recentLevel))
+  const sameLevel = trial.filter((r) => r.rating === recentLevel)
+  const outcome = checkpoint(sameLevel)
+  if (goal.kind === 'retry' && (!recentLevel || recentLevel === level) && outcome !== 'lower') {
+    const clean = sameLevel.slice(-3).filter(r => r.solved && r.retries === 0).length
+    if (sameLevel.length < 3 || clean < 2) {
+      return [
+        [topic, level, 'Before submitting, check boundary cases and trace one example. Aim for two first-try solves in three tasks.'],
+        [topic, level, 'Repeat on fresh tasks to check consistency.'],
+        stretch,
+      ]
+    }
+  }
   if (recentLevel && outcome === 'pending')
     return [
       [
@@ -241,6 +274,9 @@ export function analyze({ handle, source, scenario, history = [], catalog = [] }
   })
   const diagnosis = describe(goal, focus, path[0])
   const evidence = [
+    ...(goal.kind === 'retry' ? [
+      `Of the last five matching practice tasks, ${goal.solved} were solved and ${goal.retried} required resubmission before acceptance.`,
+    ] : []),
     ...checks.flatMap((c) => {
       const lower = c.easierSuccess
       return [
@@ -274,12 +310,18 @@ export function analyze({ handle, source, scenario, history = [], catalog = [] }
     comparison,
     transfer,
     target: { topic: goal.topic, rating: goal.rating, mode: goal.mode },
+    objective: goal.kind,
     checks,
   }
 }
 
 function describe(goal, focus, next) {
   const target = goal.topic
+  if (goal.kind === 'retry') {
+    if (next.rating > goal.rating) return `You passed the first-try checkpoint in ${target}. Try a harder problem.`
+    if (next.rating < goal.rating) return `Rebuild consistency in ${target} on easier practice first.`
+    return `You usually solve these ${target} problems. Practice getting them accepted on the first submission.`
+  }
   if (goal.kind === 'placement')
     return `No rated topic history yet. Start with a placement task in ${target}.`
   if (goal.kind === 'check')

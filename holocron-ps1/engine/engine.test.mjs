@@ -23,6 +23,32 @@ function learner(history = [], catalog = []) {
   return { handle: 'anonymous', source: 'codeforces', scenario: 'live', history, catalog }
 }
 
+test('repeated retries trigger a first-try checkpoint, not a conceptual diagnosis', () => {
+  const history = data('graphs',1200,'11111')
+  history.slice(0,3).forEach(r => { r.retries = 1 })
+  const baseline = analyze(learner(history))
+  assert.equal(baseline.objective,'retry')
+  assert.deepEqual(baseline.checks,[])
+  assert.equal(baseline.comparison.before.firstTrySolves,2)
+  const fresh = data('graphs',1200,'111','after')
+  fresh.forEach(r => { r.retries = 1 })
+  assert.equal(analyze(learner([...history,...fresh])).path[0].rating,1200)
+  fresh[0].retries = fresh[1].retries = 0
+  assert.equal(analyze(learner([...history,...fresh])).path[0].rating,1300)
+  assert.equal(analyze(learner([...history,...data('shortest paths',1400,'000')])).objective,'gap')
+})
+
+test('one outlier, mixed levels or contest-only retries do not trigger the practice checkpoint', () => {
+  const rows = data('math',900,'11111')
+  rows[0].retries = 12
+  assert.equal(analyze(learner(rows)).objective,'check')
+  rows.forEach(r => { r.retries = 2 })
+  rows[0].rating = 1000
+  assert.equal(analyze(learner(rows)).objective,'check')
+  rows.forEach(r => { r.mode = 'contest'; r.rating = 900 })
+  assert.equal(analyze(learner(rows)).objective,'check')
+})
+
 test('all curriculum routes are acyclic, have reasons and include both endpoints', () => {
   for (const { from, to, reason } of relationships) {
     assert.ok(topics.includes(from) && topics.includes(to))

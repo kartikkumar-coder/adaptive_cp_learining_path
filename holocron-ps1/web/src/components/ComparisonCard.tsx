@@ -74,6 +74,9 @@ export function ComparisonCard({ comparison, isDemo }: ComparisonCardProps) {
           <span className="comparison-sub">
             {formatPct(comparison.before.successPct)}
           </span>
+          {comparison.before.attempted > 0 && comparison.before.firstTrySolves != null && (
+            <span className="comparison-sub">{comparison.before.firstTrySolves}/{comparison.before.attempted} on first try</span>
+          )}
         </div>
 
         <ArrowRight className="comparison-arrow" size={18} aria-hidden="true" />
@@ -86,6 +89,9 @@ export function ComparisonCard({ comparison, isDemo }: ComparisonCardProps) {
           <span className="comparison-sub">
             {formatPct(comparison.after.successPct)}
           </span>
+          {comparison.after.attempted > 0 && comparison.after.firstTrySolves != null && (
+            <span className="comparison-sub">{comparison.after.firstTrySolves}/{comparison.after.attempted} on first try</span>
+          )}
         </div>
       </div>
 
