@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createClient, ApiError } from './codeforces.mjs'
@@ -170,7 +170,7 @@ test('real HTTP shape, immutable baseline, cutoff, cross-period exclusion and re
   assert.equal(first.meta.cutoff,now)
   assert.deepEqual(first.meta.assignedIds,['1-C','1-D'])
   assert.equal(first.path[0].problems[0].url, 'https://codeforces.com/problemset/problem/1/C')
-  const files = await readdir(planDir)
+  const files = (await readdir(planDir)).filter(name => name.endsWith('.json'))
   assert.equal(files.length,1)
   const file = join(planDir,files[0])
   const initial = await readFile(file,'utf8')
@@ -247,4 +247,77 @@ test('first objective stays comparable after the engine switches topics and the 
   })
   data.truncated = true
   assert.equal((await refresh('student')).meta.firstPlanComparison.deltaPp,null)
+})
+
+test('offline reports survive restarts, stay per handle and never advance the plan', async t => {
+  const planDir = await tempPlans(t)
+  let time = now, calls = 0, status = 0
+  const data = fixture([sub(1,'A',-50)])
+  const options = {planDir, analyzeLive, now:()=>time, client:{load: async () => {
+    calls++
+    if (status) throw new ApiError(status,'upstream')
+    return data
+  }}}
+  const get = await endpoint(t,options)
+  assert.equal((await get('handle=user&offline=yes')).status,400)
+  assert.equal((await get('handle=user&offline=1')).status,404)
+  assert.equal(calls,0)
+  const live = await get('handle=user')
+  assert.equal(live.headers.get('x-profile-source'),'live')
+  const original = await live.json()
+  time += 100
+  data.submissions.push(sub(2,'B',80))
+  const restarted = await endpoint(t,options)
+  const cached = await restarted('handle=USER&offline=1')
+  assert.equal(cached.headers.get('x-profile-source'),'cached')
+  const view = await cached.json()
+  assert.equal(view.meta.ageSeconds,100)
+  assert.equal(view.meta.stale,true)
+  assert.equal(view.scenario,'live') // preserve the shared contract, use meta.stale for freshness
+  assert.equal(view.meta.asOf,now)
+  assert.deepEqual(view.comparison, original.comparison)
+  assert.match(view.evidence[0],/Offline mode/)
+  assert.equal((await restarted('handle=other&offline=1')).status,404)
+  assert.equal(calls,1)
+  for (status of [429,502,503,504]) {
+    const result = await (await restarted('handle=user')).json()
+    assert.equal(result.meta.cacheReason,status)
+    assert.equal(result.meta.followUp,0)
+    assert.equal(result.evidence.length,1)
+    assert.equal(result.meta.cutoff,now)
+  }
+  status = 0
+  const recovered = await (await restarted('handle=user')).json()
+  assert.equal(recovered.meta.followUp,1)
+  assert.equal(recovered.meta.stale,false)
+  assert.equal((await (await restarted('handle=user&offline=1')).json()).meta.asOf,time)
+  status = 404
+  assert.equal((await restarted('handle=user')).status,404)
+  assert.equal((await restarted('handle=user&offline=1')).status,404)
+})
+
+test('invalid or expired reports never conceal a failed import or engine error', async t => {
+  const planDir = await tempPlans(t)
+  let time = now
+  const options = {planDir, analyzeLive, now:()=>time, client:{load:async () => fixture([sub(1,'A',-5)])}}
+  await createProfiles(options)('user')
+  const invalid = createProfiles({...options,analyzeLive:() => ({})})
+  await assert.rejects(invalid('user'),{status:502})
+  const offline = createProfiles({...options,client:{load:async()=>{throw new ApiError(503,'unavailable')}}})
+  time += 86401
+  await assert.rejects(offline('user'),{status:503})
+  time = now
+  const file = (await readdir(planDir)).find(f => f.endsWith('.report'))
+  await writeFile(join(planDir,file),'{broken')
+  await assert.rejects(offline('user'),{status:503})
+})
+
+test('Codeforces rate limits delay the next queued user as well as the retry', async () => {
+  const { client, calls } = fakeClient((name,offset,n) => {
+    if (n === 1) return new Response('',{status:429})
+    if (name === 'user.status') return []
+    return name === 'contest.list' ? contests : {problems:[problem('B')]}
+  })
+  await Promise.all([client.load('one'),client.load('two')])
+  assert.ok(calls[1].time - calls[0].time >= 4200)
 })

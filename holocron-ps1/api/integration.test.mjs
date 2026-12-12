@@ -34,7 +34,11 @@ async function checkDemos(base) {
 }
 
 test('HTTP demo reports contain the fields used by the web app', async t => {
-  await checkDemos(await serve(t))
+  const base = await serve(t)
+  await checkDemos(base)
+  assert.deepEqual(await get(base,'/api/health'), {
+    status:'ok', liveEngine:engine.supportsLiveProfiles === true, scenarios
+  })
 })
 
 const web = process.env.HOLOCRON_WEB_URL
