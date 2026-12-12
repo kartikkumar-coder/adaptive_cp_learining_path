@@ -123,10 +123,7 @@ export default function App() {
       if (target.kind === 'profile' && data.source !== 'synthetic') {
         setRememberedHandles(rememberAnalyzedHandle(data.handle || target.handle))
       }
-      setSelectedTopic((prev) => {
-        if (prev && data.nodes.some((n) => n.topic === prev)) return prev
-        return data.path[0]?.topic ?? data.nodes[0]?.topic ?? ''
-      })
+      setSelectedTopic(data.path[0]?.topic ?? data.nodes[0]?.topic ?? '')
 
       if (target.kind === 'demo') {
         const label =
@@ -572,6 +569,7 @@ export default function App() {
             <div className="workspace-grid">
               <div className="workspace-col">
                 <ConceptGraph
+                  report={report}
                   nodes={report.nodes}
                   edges={report.edges}
                   selectedTopic={selectedTopic}

@@ -56,6 +56,13 @@ export interface NormalizedHealth {
 }
 
 export interface AnalysisReport {
+  target?: { topic: string; rating: number; mode: string }
+  transfer?: ComparisonReport
+  edgeReasons?: { from: string; to: string; reason: string }[]
+  checks?: {
+    topic: string; rating: number; mode: string; attempted: number; solved: number
+    fresh: number; lastThreeSolved: number; ready: boolean
+  }[]
   handle: string
   source: string
   scenario: string

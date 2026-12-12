@@ -61,6 +61,28 @@ test('a second route uses math evidence without relying on profile labels', () =
   assert.doesNotMatch(r.diagnosis, /graph/i)
 })
 
+test('strong easier work narrows a suspected gap to a difficulty step', () => {
+  const r = analyze(learner([
+    ...data('math',900,'000'),
+    ...data('combinatorics',1000,'1111','before','practice','easy'),
+    ...data('combinatorics',1200,'000'),
+    ...data('probabilities',1400,'0000'),
+  ]))
+  assert.equal(r.checks.length,1)
+  assert.equal(r.checks[0].prior,'level')
+  assert.equal(r.path[0].topic,'combinatorics')
+  assert.match(r.diagnosis,/1000.*1200/)
+})
+
+test('contest failures alone trigger an untimed check and fresh success overrides them', () => {
+  const history = [...data('graphs',1200,'000','before','contest'), ...data('shortest paths',1400,'0000')]
+  const r = analyze(learner(history))
+  assert.equal(r.checks[0].prior,'contestOnly')
+  assert.match(r.path[0].reason,/untimed/)
+  const advanced = analyze(learner([...history,...data('graphs',1200,'111','after')]))
+  assert.equal(advanced.path[0].topic,'shortest paths')
+})
+
 test('a two-hop route checks the deepest supported gap first', () => {
   const r = analyze(
     learner([

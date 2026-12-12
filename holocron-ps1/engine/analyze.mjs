@@ -68,13 +68,15 @@ function foundation(goal, baseline, follow) {
           .filter((r) => separate(r) && r.mode === 'practice' && r.rating === easier)
         if (checkpoint(recovery) === 'advance') result = 'recovered'
       }
+      const easierSuccess = candidates.find((b) =>
+        b.mode === mode && b.rating < rating && b.attempted >= 3 && b.mastery >= 60)
       const prior =
         !band || band.attempted < 3
           ? 'unknown'
           : band.mastery >= 60
             ? 'strong'
             : band.mastery < 50
-              ? 'weak'
+              ? easierSuccess ? 'level' : mode === 'contest' ? 'contestOnly' : 'weak'
               : 'mixed'
       const ready = result === 'advance' || (result === 'pending' && prior === 'strong')
       checks.push({
@@ -82,6 +84,9 @@ function foundation(goal, baseline, follow) {
         rating,
         mode,
         prior,
+        easierSuccess: prior === 'level' ? {
+          rating: easierSuccess.rating, solved: easierSuccess.solved, attempted: easierSuccess.attempted,
+        } : null,
         result,
         ready,
         fresh: fresh.length,
@@ -118,9 +123,13 @@ function stages(goal, focus, follow, checks) {
         retry,
         apply,
       ]
-    if (prior === 'unknown' && result === 'pending')
+    if (['level','contestOnly','unknown'].includes(prior) && result === 'pending')
       return [
-        [base, rating, 'Test the prerequisite separately before drawing conclusions.', 1],
+        [base, rating, prior === 'level'
+          ? 'Test the harder level in isolation before reviewing the basics.'
+          : prior === 'contestOnly'
+            ? 'Try one untimed practice task at the same rating to check whether the contest pattern persists.'
+            : 'Test the prerequisite separately before drawing conclusions.', 1],
         retry,
         apply,
       ]
@@ -232,10 +241,14 @@ export function analyze({ handle, source, scenario, history = [], catalog = [] }
   })
   const diagnosis = describe(goal, focus, path[0])
   const evidence = [
-    ...checks.map(
-      (c) =>
-        `${c.topic} at ${c.rating} (${c.mode}): ${c.solved}/${c.attempted} separate baseline solves.`,
-    ),
+    ...checks.flatMap((c) => {
+      const lower = c.easierSuccess
+      return [
+        ...(lower ? [`${c.topic} at ${lower.rating} (${c.mode}): ${lower.solved}/${lower.attempted} solved at the easier level.`] : []),
+        c.attempted ? `${c.topic} at ${c.rating} (${c.mode}): ${c.solved}/${c.attempted} separate baseline solves.`
+          : `No independent ${c.topic} attempts at or below ${goal.rating}.`,
+      ]
+    }),
     `${goal.topic} at ${goal.rating} (${goal.mode}): ${transfer.before.solved}/${transfer.before.attempted} baseline solves.`,
     ...checks
       .filter((c) => c.fresh)
@@ -278,6 +291,10 @@ function describe(goal, focus, next) {
     return `Easier practice went well. Recheck ${base} at ${next.rating}.`
   if (focus.result === 'lower') return `Try easier ${base} practice before returning to ${target}.`
   if (focus.result === 'repeat') return `Mixed results. Repeat ${base} at ${next.rating}.`
+  if (focus.prior === 'level')
+    return `You solved ${base} problems at ${focus.easierSuccess.rating}. Check whether the jump to ${focus.rating} explains the difficulty.`
+  if (focus.prior === 'contestOnly')
+    return `The evidence for ${base} comes from contests. Check it in practice before assuming a gap.`
   if (focus.prior === 'mixed')
     return `Mixed evidence for ${base}. Test it separately before moving on.`
   if (focus.prior === 'unknown')
