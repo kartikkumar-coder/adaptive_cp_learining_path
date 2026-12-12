@@ -59,6 +59,9 @@ async function requestJson<T>(url: string, signal?: AbortSignal): Promise<T> {
     throw new ApiError(serverMessage, response.status, kind)
   }
 
+  if (!payload || typeof payload !== 'object' || !('path' in payload) || !Array.isArray(payload.path)) {
+    throw new ApiError('Invalid report. Check that the frontend proxy reaches the API on port 8787.', 502, 'server_error')
+  }
   return payload as T
 }
 
@@ -120,8 +123,8 @@ export async function fetchHealthStatus(signal?: AbortSignal): Promise<Normalize
           ? payload.status === 'ok' || payload.status === 'ready'
           : res.ok
 
-    const backendReady = payload ? (readReadyFlag(payload.backend) ?? okFlag) : res.ok
-    const engineReady = payload ? (readReadyFlag(payload.engine) ?? okFlag) : res.ok
+    const backendReady = res.ok && !!payload && (readReadyFlag(payload.backend) ?? okFlag)
+    const engineReady = backendReady && (readReadyFlag(payload?.liveEngine) ?? readReadyFlag(payload?.engine) ?? false)
     const message =
       payload && typeof payload.message === 'string'
         ? payload.message

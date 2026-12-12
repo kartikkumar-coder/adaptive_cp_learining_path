@@ -23,7 +23,7 @@ import { ConceptGraph } from './components/ConceptGraph'
 import { LearningPath } from './components/LearningPath'
 import { ComparisonCard } from './components/ComparisonCard'
 
-const HANDLE_REGEX = /^[A-Za-z0-9_.-]{3,24}$/
+const HANDLE_REGEX = /^(?=.*[A-Za-z0-9])[A-Za-z0-9_.-]{1,24}$/
 const ANALYZED_HANDLES_KEY = 'holocron.analyzed.handles.v1'
 
 type ActiveSourceMode =
@@ -54,10 +54,10 @@ function rememberAnalyzedHandle(handle: string): string[] {
   return next
 }
 
-function formatAsOf(asOf?: string | null): string {
-  if (!asOf) return 'Unknown timestamp'
-  const date = new Date(asOf)
-  if (Number.isNaN(date.getTime())) return asOf
+function formatAsOf(asOf?: number | string | null): string {
+  if (asOf == null) return 'Unknown timestamp'
+  const date = new Date(typeof asOf === 'number' ? asOf * 1000 : asOf)
+  if (Number.isNaN(date.getTime())) return 'Unknown timestamp'
   return date.toLocaleString(undefined, {
     dateStyle: 'medium',
     timeStyle: 'short',
@@ -66,9 +66,9 @@ function formatAsOf(asOf?: string | null): string {
 
 function validateHandle(value: string): string | null {
   const trimmed = value.trim()
-  if (!trimmed) return 'Enter a Codeforces handle (3–24 characters).'
+  if (!trimmed) return 'Enter a Codeforces handle.'
   if (!HANDLE_REGEX.test(trimmed)) {
-    return 'Handles may only contain letters, numbers, underscores, hyphens, or dots (3–24 chars).'
+    return 'Use 1–24 characters with at least one letter or digit. Dots, underscores and hyphens are allowed.'
   }
   return null
 }
@@ -105,6 +105,7 @@ export default function App() {
     abortRef.current = controller
 
     setLoading(true)
+    setReport(null)
     setApiError(null)
     setMode(target)
 
@@ -117,6 +118,7 @@ export default function App() {
               signal: controller.signal,
             })
 
+      if (controller.signal.aborted) return
       setReport(data)
       if (target.kind === 'profile' && data.source !== 'synthetic') {
         setRememberedHandles(rememberAnalyzedHandle(data.handle || target.handle))
@@ -140,7 +142,7 @@ export default function App() {
         setAnnouncement(`Loaded adaptive learning path for ${data.handle}.`)
       }
     } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return
+      if (controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) return
       if (err instanceof ApiError) {
         setApiError(err)
         // Never silently replace a live profile request with synthetic demo data
@@ -153,7 +155,7 @@ export default function App() {
         )
       }
     } finally {
-      setLoading(false)
+      if (abortRef.current === controller) setLoading(false)
     }
   }, [])
 
@@ -192,7 +194,7 @@ export default function App() {
 
   const handleRefresh = () => {
     checkHealth()
-    loadReport(mode)
+    loadReport(mode.kind === 'profile' ? { ...mode, offline: false } : mode)
   }
 
   const handleTryDemo = () => {
