@@ -25,6 +25,15 @@ The frontend check validates HTML and the API proxy. It does not inspect rendere
 
 For a separate progress panel, read `meta.firstPlanComparison`. It retains the initial topic, rating and mode even if the main recommendation changes. Each of `before`, `after` and `assigned` contains attempted, solved and successPct. The assigned counts are the subset of matched follow-up attempts from the first plan. Never add them to the after counts. The percentage-point change compares all matched attempts and stays null for truncated history or fewer than three problems in either period. This is descriptive evidence. It cannot establish that the plan caused the change. Older saved plans without a target return null.
 
+### Rehearsing an outage
+
+1. Check `GET /api/health`. The liveEngine field indicates whether the installed engine has opted in. Health does not call Codeforces or guarantee internet access.
+2. With the live engine enabled, open `/api/profile?handle=NAME` online once. Verify that meta.stale is false and meta.snapshotWriteFailed is absent.
+3. Use `/api/profile?handle=NAME&offline=1` to rehearse offline, even after restarting the server. It makes no upstream requests. It returns 404 if no valid report from the last 24 hours is available. The ordinary endpoint also falls back to a saved report on upstream 429, 502, 503 or 504 errors. An unknown handle or engine error never triggers fallback.
+4. For the UI, use meta.stale to show a prominent saved-report banner with the time from `new Date(meta.asOf * 1000)`. The source and scenario still identify the original Codeforces report. Cached responses include a warning in evidence, meta.ageSeconds, meta.cacheReason and the X-Profile-Source header set to cached. Refresh without offline=1 when connectivity returns.
+
+Only the latest successful report is saved alongside the first plan. The 24-hour limit controls display, not disk retention. The local files include learner data. Keep api/.cache private and out of Git. The synthetic demo always works independently.
+
 ### Team handoff
 
 - Codex 2 should export `const supportsLiveProfiles = true` as a named export in `engine/analyze.mjs` only after its synchronous analyze function supports live history, sparse inputs and fresh recommendations. Restart the server after integrating. The demo engine intentionally receives no learner records.

@@ -19,10 +19,19 @@ export function createApi(options = {}) {
     try {
       if (req.method !== 'GET') return send(405, { error: 'GET only' })
       const { pathname, searchParams } = new URL(req.url, 'http://localhost')
+      if (pathname === '/api/health') {
+        return send(200, { status: 'ok', liveEngine: engine.supportsLiveProfiles === true, scenarios })
+      }
       if (pathname === '/api/profile') {
         const handles = searchParams.getAll('handle')
         if (handles.length !== 1) return send(400, { error: 'Provide exactly one handle.' })
-        return send(200, await profile(handles[0]))
+        const offline = searchParams.getAll('offline')
+        if (offline.length > 1 || (offline.length && !['0','1'].includes(offline[0]))) {
+          return send(400, { error: 'Use offline=1 for a saved profile or offline=0 to refresh.' })
+        }
+        const result = await profile(handles[0], {offline: offline[0] === '1'})
+        res.setHeader('X-Profile-Source', result.meta.stale ? 'cached' : 'live')
+        return send(200, result)
       }
       if (pathname === '/' || pathname === '/api/demo') {
         const scenario = searchParams.get('scenario') || 'baseline'

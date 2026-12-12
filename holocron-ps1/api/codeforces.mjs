@@ -39,6 +39,8 @@ export function createClient({
         if (/limit exceeded|too many requests/i.test(data?.comment)) throw new ApiError(429, 'Codeforces request limit reached.')
         throw new ApiError(502, 'Codeforces returned an unexpected response.')
       } catch (e) {
+        // A throttle applies to all learners sharing this queue, including calls already waiting.
+        if (e instanceof ApiError && e.status === 429) nextStart = Math.max(nextStart, now() + 4200)
         if (e instanceof ApiError) throw e
         if (e.name === 'TimeoutError' || e.name === 'AbortError') throw new ApiError(504, 'Codeforces timed out.')
         throw new ApiError(502, 'Could not read Codeforces data. Check connectivity and retry.')
@@ -55,7 +57,6 @@ export function createClient({
       return await request(url)
     } catch (e) {
       if (![429, 502, 503, 504].includes(e.status)) throw e
-      if (e.status === 429) await wait(4200)
       return request(url)
     }
   }
