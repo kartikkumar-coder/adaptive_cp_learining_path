@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { GitBranch, List, Clock, RotateCcw, AlertCircle, CheckCircle2 } from 'lucide-react'
 import type { AnalysisReport, ConceptEdge, GraphNode } from '../types/report'
+import { useCountUp } from '../hooks/useCountUp'
 
 interface ConceptGraphProps {
   report: AnalysisReport
@@ -15,36 +16,41 @@ function getMasteryTone(node: GraphNode): {
   toneClass: string
   stroke: string
   fill: string
+  barClass: string
 } {
   if (node.attempted === 0 || node.mastery === null) {
     return {
       label: 'No data',
       toneClass: 'badge-neutral',
-      stroke: '#94A3B8',
-      fill: '#F8FAFC',
+      stroke: 'var(--node-neutral-stroke)',
+      fill: 'var(--node-neutral-fill)',
+      barClass: 'bar-neutral',
     }
   }
   if (node.mastery >= 65) {
     return {
       label: 'On track',
       toneClass: 'badge-good',
-      stroke: '#0D9488',
-      fill: '#F0FDFA',
+      stroke: 'var(--node-good-stroke)',
+      fill: 'var(--node-good-fill)',
+      barClass: 'bar-good',
     }
   }
   if (node.mastery >= 40) {
     return {
       label: 'Developing',
       toneClass: 'badge-warn',
-      stroke: '#D97706',
-      fill: '#FFFBEB',
+      stroke: 'var(--node-warn-stroke)',
+      fill: 'var(--node-warn-fill)',
+      barClass: 'bar-warn',
     }
   }
   return {
     label: 'Needs focus',
     toneClass: 'badge-low',
-    stroke: '#E11D48',
-    fill: '#FFF1F2',
+    stroke: 'var(--node-low-stroke)',
+    fill: 'var(--node-low-fill)',
+    barClass: 'bar-low',
   }
 }
 
@@ -139,6 +145,9 @@ export function ConceptGraph({
   const selectedNode =
     nodes.find((n) => n.topic === selectedTopic) ?? nodes[0] ?? null
 
+  const animatedSuccessPct = useCountUp(selectedNode?.successPct ?? null)
+  const animatedMastery = useCountUp(selectedNode?.mastery ?? null)
+
   if (nodes.length === 0) {
     return (
       <section className="card" aria-labelledby="graph-heading">
@@ -230,7 +239,18 @@ export function ConceptGraph({
                 markerHeight="7"
                 orient="auto-start-reverse"
               >
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748B" />
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--graph-edge)" />
+              </marker>
+              <marker
+                id="arrow-head-active"
+                viewBox="0 0 10 10"
+                refX="9"
+                refY="5"
+                markerWidth="7"
+                markerHeight="7"
+                orient="auto-start-reverse"
+              >
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--indigo)" />
               </marker>
             </defs>
 
@@ -238,6 +258,8 @@ export function ConceptGraph({
               const source = nodeByTopic.get(from)
               const target = nodeByTopic.get(to)
               if (!source || !target) return null
+              const isConnected =
+                selectedNode?.topic === from || selectedNode?.topic === to
               const x1 = source.x + (layout.nodeWidth ?? 176)
               const y1 = source.y + (layout.nodeHeight ?? 86) / 2
               const x2 = target.x - 4
@@ -248,9 +270,10 @@ export function ConceptGraph({
                   key={`${from}->${to}`}
                   d={`M ${x1} ${y1} C ${midX} ${y1}, ${midX} ${y2}, ${x2} ${y2}`}
                   fill="none"
-                  stroke="#94A3B8"
-                  strokeWidth="2"
-                  markerEnd="url(#arrow-head)"
+                  className="svg-edge-path"
+                  stroke={isConnected ? 'var(--indigo)' : 'var(--graph-edge)'}
+                  strokeWidth={isConnected ? '2.4' : '1.8'}
+                  markerEnd={isConnected ? 'url(#arrow-head-active)' : 'url(#arrow-head)'}
                 />
               )
             })}
@@ -264,7 +287,7 @@ export function ConceptGraph({
                 <g
                   key={node.topic}
                   transform={`translate(${x}, ${y})`}
-                  className="svg-node-group"
+                  className={`svg-node-group ${isSelected ? 'is-selected' : ''}`}
                   role="button"
                   tabIndex={0}
                   aria-pressed={isSelected}
@@ -282,14 +305,14 @@ export function ConceptGraph({
                     height={h}
                     rx="12"
                     fill={tone.fill}
-                    stroke={isSelected ? '#4F46E5' : tone.stroke}
+                    stroke={isSelected ? 'var(--indigo)' : tone.stroke}
                     strokeWidth={isSelected ? 2.5 : 1.5}
                   />
                   <text
                     x="14"
                     y="26"
                     className="svg-node-title"
-                    fill="#0F172A"
+                    fill="var(--text)"
                   >
                     {node.topic}
                   </text>
@@ -297,7 +320,7 @@ export function ConceptGraph({
                     x="14"
                     y="48"
                     className="svg-node-meta"
-                    fill="#475569"
+                    fill="var(--text-muted)"
                   >
                     {node.solved}/{node.attempted} solved ·{' '}
                     {node.successPct !== null ? `${node.successPct}%` : '—'}
@@ -360,8 +383,24 @@ export function ConceptGraph({
             <h3>{selectedNode.topic} · All ratings</h3>
             <span className={`badge ${getMasteryTone(selectedNode).toneClass}`}>
               {getMasteryTone(selectedNode).label}
+              {animatedMastery !== null ? ` · ${animatedMastery}% mastery` : ''}
             </span>
           </div>
+
+          <div
+            className="progress-track"
+            role="progressbar"
+            aria-valuenow={selectedNode.mastery ?? 0}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-label={`${selectedNode.topic} mastery`}
+          >
+            <div
+              className={`progress-fill ${getMasteryTone(selectedNode).barClass}`}
+              style={{ width: `${selectedNode.mastery ?? 0}%` }}
+            />
+          </div>
+
           <dl className="stat-grid">
             <div className="stat-item">
               <dt>
@@ -369,8 +408,8 @@ export function ConceptGraph({
                 Solve rate
               </dt>
               <dd>
-                {selectedNode.successPct !== null
-                  ? `${selectedNode.successPct}% (${selectedNode.solved}/${selectedNode.attempted})`
+                {animatedSuccessPct !== null
+                  ? `${animatedSuccessPct}% (${selectedNode.solved}/${selectedNode.attempted})`
                   : 'No attempts yet'}
               </dd>
             </div>

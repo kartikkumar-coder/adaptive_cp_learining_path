@@ -11,6 +11,22 @@
       rel="stylesheet"
     />
     <script src="https://accounts.google.com/gsi/client" async defer></script>
+    <script>
+      (function () {
+        try {
+          var mode = localStorage.getItem('holocron.theme.mode.v1');
+          if (mode !== 'light' && mode !== 'dark') {
+            mode = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+          }
+          var bg = localStorage.getItem('holocron.theme.bg.v1');
+          if (bg !== 'minimal' && bg !== 'midnight' && bg !== 'aurora' && bg !== 'grid') {
+            bg = 'minimal';
+          }
+          document.documentElement.setAttribute('data-theme', mode);
+          document.documentElement.setAttribute('data-bg', bg);
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

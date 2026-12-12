@@ -22,6 +22,7 @@ import { GoogleAuthControl } from './components/GoogleAuthControl'
 import { ConceptGraph } from './components/ConceptGraph'
 import { LearningPath } from './components/LearningPath'
 import { ComparisonCard } from './components/ComparisonCard'
+import { ThemeControl } from './components/ThemeControl'
 
 const HANDLE_REGEX = /^(?=.*[A-Za-z0-9])[A-Za-z0-9_.-]{1,24}$/
 const ANALYZED_HANDLES_KEY = 'holocron.analyzed.handles.v1'
@@ -286,6 +287,7 @@ export default function App() {
           </form>
 
           <div className="header-auth">
+            <ThemeControl />
             <GoogleAuthControl user={user} onUserChange={setUser} />
           </div>
         </div>
