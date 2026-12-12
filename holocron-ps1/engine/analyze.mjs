@@ -1,14 +1,17 @@
+import { groups } from './profile.mjs'
+import { insights } from './insights.mjs'
+import { codeforcesScale, selectedReports } from './platforms.mjs'
+export { supportedPlatforms } from './platforms.mjs'
 import { chainFor, independent, relationships, topics } from './concepts.mjs'
 import { bands, compare, summarize } from './metrics.mjs'
 
 export const supportsLiveProfiles = true
 
 const rated = (r) => Number.isFinite(r.rating) && r.rating > 0
-const limit = (n) => Math.max(800, Math.min(3500, Math.round(n / 100) * 100))
 const active = (row) =>
   row.active === true || row.archived === false || (row.phase != null && row.phase !== 'FINISHED')
 
-function targetFor(rows, catalog) {
+function targetFor(rows, catalog, scale) {
   const candidates = bands(rows.filter(rated))
   // Keep the original challenge visible even while its prerequisites get practice.
   const struggling = candidates.filter((b) => b.attempted - b.solved >= 2 && b.mastery < 50)
@@ -43,11 +46,11 @@ function targetFor(rows, catalog) {
   const available = catalog.filter(rated).sort((a, b) => a.rating - b.rating)
   const known = rows.at(-1)?.topic
   const first =
-    available.find((p) => p.topic === (known || 'implementation') && p.rating <= 1000) ??
-    available.find((p) => p.rating <= 1200)
+    available.find((p) => p.topic === (known || 'implementation') && p.rating <= scale.preferred) ??
+    available.find((p) => p.rating <= scale.ceiling)
   return {
     topic: first?.topic || known || 'implementation',
-    rating: first?.rating ?? 800,
+    rating: first?.rating ?? scale.start,
     mode: 'practice',
     kind: 'placement',
   }
@@ -59,7 +62,7 @@ function checkpoint(rows) {
   return wins >= 2 ? 'advance' : wins === 0 ? 'lower' : 'repeat'
 }
 
-function foundation(goal, baseline, follow) {
+function foundation(goal, baseline, follow, scale) {
   const chain = chainFor(goal.topic)
   const checks = []
   // Diagnose the nearest prerequisite first. Only descend if it is struggling.
@@ -76,14 +79,14 @@ function foundation(goal, baseline, follow) {
           b.rating - a.rating,
       )
       const band = candidates[0]
-      const rating = band?.rating ?? limit(goal.rating - 200)
+      const rating = band?.rating ?? scale.shift(goal.rating, -2)
       const mode = band?.mode ?? 'practice'
       const fresh = follow.filter(
         (r) => separate(r) && r.mode === 'practice' && r.rating === rating,
       )
       let result = checkpoint(fresh)
       // After a step down, count only easier work since the most recent failed checkpoint.
-      const easier = limit(rating - 200)
+      const easier = scale.shift(rating, -2)
       if (result === 'lower' && easier < rating) {
         const recovery = follow
           .slice(follow.lastIndexOf(fresh.at(-1)) + 1)
@@ -122,15 +125,19 @@ function foundation(goal, baseline, follow) {
   return checks
 }
 
-function stages(goal, focus, follow, checks) {
+function stages(goal, focus, follow, checks, scale) {
   const { topic, rating: level } = goal
-  const intro = limit(level - 100)
+  const intro = scale.shift(level, -1)
   const bridge = checks[checks.indexOf(focus) - 1]
   const apply = bridge
     ? [bridge.topic, bridge.rating, 'Recheck this skill after its own prerequisite.']
     : [topic, intro, 'Try a target problem at the introductory level.']
   const verify = [topic, level, 'Check transfer on a fresh problem at the original difficulty.']
-  const stretch = [topic, limit(level + 100), 'Increase difficulty only after independent solves.']
+  const stretch = [
+    topic,
+    scale.shift(level, 1),
+    'Increase difficulty only after independent solves.',
+  ]
   if (focus && !focus.ready) {
     const { topic: base, rating, prior, result } = focus
     const retry = [base, rating, 'Repeat the checkpoint on three unseen problems.']
@@ -139,7 +146,7 @@ function stages(goal, focus, follow, checks) {
       return [
         [
           base,
-          limit(rating - 200),
+          scale.shift(rating, -2),
           'No solves in the latest three. Rebuild the skill at a lower level.',
         ],
         retry,
@@ -168,7 +175,12 @@ function stages(goal, focus, follow, checks) {
     ]
   }
   if (goal.kind === 'placement') {
-    const first = [topic, level, 'Begin with a placement task. There is no rated topic baseline.', 1]
+    const first = [
+      topic,
+      level,
+      'Begin with a placement task. There is no rated topic baseline.',
+      1,
+    ]
     return [first, [topic, level, 'Confirm the starting level on fresh tasks.'], stretch]
   }
   const trial = follow.filter((r) => r.topic === topic && r.mode === 'practice' && rated(r))
@@ -197,7 +209,11 @@ function stages(goal, focus, follow, checks) {
     ]
   if (outcome === 'lower')
     return [
-      [topic, limit(recentLevel - 200), 'Rebuild confidence after three unsuccessful attempts.'],
+      [
+        topic,
+        scale.shift(recentLevel, -2),
+        'Rebuild confidence after three unsuccessful attempts.',
+      ],
       [topic, recentLevel, 'Retry the checkpoint on new problems.'],
       verify,
     ]
@@ -205,9 +221,13 @@ function stages(goal, focus, follow, checks) {
     return [[topic, recentLevel, 'One of three solved. Stay at this difficulty.'], verify, stretch]
   if (outcome === 'advance')
     return [
-      [topic, limit(recentLevel + 100), 'At least two recent solves support a harder checkpoint.'],
-      [topic, limit(recentLevel + 100), 'Confirm the new level independently.'],
-      [topic, limit(recentLevel + 200), 'Stretch only after the checkpoint passes.'],
+      [
+        topic,
+        scale.shift(recentLevel, 1),
+        'At least two recent solves support a harder checkpoint.',
+      ],
+      [topic, scale.shift(recentLevel, 1), 'Confirm the new level independently.'],
+      [topic, scale.shift(recentLevel, 2), 'Stretch only after the checkpoint passes.'],
     ]
   if (goal.kind === 'check')
     return [[topic, level, 'Collect more evidence at a familiar difficulty.'], verify, stretch]
@@ -236,7 +256,15 @@ function assign(route, catalog, history, goal) {
   })
 }
 
-export function analyze({ handle, source, scenario, history = [], catalog = [] }) {
+export function analyze(input) {
+  return analyzeOne(input, codeforcesScale, input.context ?? {})
+}
+
+export function analyzePlatforms(input) {
+  return selectedReports(input, analyzeOne)
+}
+
+function analyzeOne({ handle, source, scenario, history = [], catalog = [] }, scale, context) {
   const seen = new Set()
   const blocked = new Set([...history, ...catalog].filter(active).map((r) => r.id))
   const rows = history.filter((r) => {
@@ -255,24 +283,25 @@ export function analyze({ handle, source, scenario, history = [], catalog = [] }
   // The API retains untagged attempts for statistics but never recommends that category.
   const classified = rows.filter((r) => r.topic !== 'unclassified')
   const prior = baseline.filter((r) => r.topic !== 'unclassified')
-  const goal = targetFor(prior.some(rated) ? prior : classified, eligible)
-  const checks = foundation(goal, baseline, follow)
+  const goal = targetFor(prior.some(rated) ? prior : classified, eligible, scale)
+  const checks = foundation(goal, baseline, follow, scale)
   const focus = checks.findLast((c) => !c.ready) ?? checks[0]
-  const path = assign(stages(goal, focus, follow, checks), eligible, history, goal)
+  const path = assign(stages(goal, focus, follow, checks, scale), eligible, history, goal)
   const chain = chainFor(goal.topic)
   const comparable = rows.filter(
     (r) => !chain.slice(chain.indexOf(r.topic) + 1).some((child) => !independent(r, child)),
   )
-  const baselineCheck = foundation(goal, baseline, []).findLast((c) => !c.ready)
+  const baselineCheck = foundation(goal, baseline, [], scale).findLast((c) => !c.ready)
   const anchor = baselineCheck ?? goal
   const comparison = compare(comparable, anchor.topic, anchor.rating, anchor.mode)
   const transfer = compare(rows, goal.topic, goal.rating, goal.mode)
   const included = new Set([...topics, ...rows.map((r) => r.topic), goal.topic])
+  const byTopic = groups(rows, (r) => r.topic)
   const nodes = [...included].map((topic) => {
-    const group = rows.filter((r) => r.topic === topic)
+    const group = byTopic.get(topic) ?? []
     return { topic, ...summarize(group), bands: bands(group) }
   })
-  const diagnosis = describe(goal, focus, path[0])
+  const diagnosis = describe(goal, focus, path[0], scale)
   const evidence = [
     ...(goal.kind === 'retry' ? [
       `Of the last five matching practice tasks, ${goal.solved} were solved and ${goal.retried} required resubmission before acceptance.`,
@@ -280,24 +309,24 @@ export function analyze({ handle, source, scenario, history = [], catalog = [] }
     ...checks.flatMap((c) => {
       const lower = c.easierSuccess
       return [
-        ...(lower ? [`${c.topic} at ${lower.rating} (${c.mode}): ${lower.solved}/${lower.attempted} solved at the easier level.`] : []),
-        c.attempted ? `${c.topic} at ${c.rating} (${c.mode}): ${c.solved}/${c.attempted} separate baseline solves.`
-          : `No independent ${c.topic} attempts at or below ${goal.rating}.`,
+        ...(lower ? [`${c.topic} at ${scale.display(lower.rating)} (${c.mode}): ${lower.solved}/${lower.attempted} solved at the easier level.`] : []),
+        c.attempted ? `${c.topic} at ${scale.display(c.rating)} (${c.mode}): ${c.solved}/${c.attempted} separate baseline solves.`
+          : `No independent ${c.topic} attempts at or below ${scale.display(goal.rating)}.`,
       ]
     }),
-    `${goal.topic} at ${goal.rating} (${goal.mode}): ${transfer.before.solved}/${transfer.before.attempted} baseline solves.`,
+    `${goal.topic} at ${scale.display(goal.rating)} (${goal.mode}): ${transfer.before.solved}/${transfer.before.attempted} baseline solves.`,
     ...checks
       .filter((c) => c.fresh)
       .map(
         (c) =>
-          `${c.topic} at ${c.rating}: ${c.lastThreeSolved}/${Math.min(3, c.fresh)} recent practice solves. Checkpoint: ${c.result}.`,
+          `${c.topic} at ${scale.display(c.rating)}: ${c.lastThreeSolved}/${Math.min(3, c.fresh)} recent practice solves. Checkpoint: ${c.result}.`,
       ),
   ]
   if (comparison.status !== 'descriptive')
     evidence.push('Small sample. Treat this pattern as tentative.')
   if (path.some((step) => !step.problems.length))
     evidence.push('Some stages have no fresh problems at the requested level.')
-  return {
+  const report = {
     handle,
     source,
     scenario,
@@ -313,9 +342,11 @@ export function analyze({ handle, source, scenario, history = [], catalog = [] }
     objective: goal.kind,
     checks,
   }
+  if (context && !context.comparisonOnly) report.v3 = insights(report, rows, eligible, context)
+  return report
 }
 
-function describe(goal, focus, next) {
+function describe(goal, focus, next, scale) {
   const target = goal.topic
   if (goal.kind === 'retry') {
     if (next.rating > goal.rating) return `You passed the first-try checkpoint in ${target}. Try a harder problem.`
@@ -330,11 +361,11 @@ function describe(goal, focus, next) {
   const base = focus.topic
   if (focus.ready) return `Recent ${base} results support trying ${target} directly.`
   if (focus.result === 'recovered')
-    return `Easier practice went well. Recheck ${base} at ${next.rating}.`
+    return `Easier practice went well. Recheck ${base} at ${scale.display(next.rating)}.`
   if (focus.result === 'lower') return `Try easier ${base} practice before returning to ${target}.`
-  if (focus.result === 'repeat') return `Mixed results. Repeat ${base} at ${next.rating}.`
+  if (focus.result === 'repeat') return `Mixed results. Repeat ${base} at ${scale.display(next.rating)}.`
   if (focus.prior === 'level')
-    return `You solved ${base} problems at ${focus.easierSuccess.rating}. Check whether the jump to ${focus.rating} explains the difficulty.`
+    return `You solved ${base} problems at ${scale.display(focus.easierSuccess.rating)}. Check whether the jump to ${scale.display(focus.rating)} explains the difficulty.`
   if (focus.prior === 'contestOnly')
     return `The evidence for ${base} comes from contests. Check it in practice before assuming a gap.`
   if (focus.prior === 'mixed')
