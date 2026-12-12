@@ -79,6 +79,9 @@ export function ComparisonCard({ comparison, isDemo }: ComparisonCardProps) {
           <span className="comparison-sub">
             {formatPct(animatedBeforePct)}
           </span>
+          {comparison.before.attempted > 0 && comparison.before.firstTrySolves != null && (
+            <span className="comparison-sub">{comparison.before.firstTrySolves}/{comparison.before.attempted} on first try</span>
+          )}
           <div className="progress-track progress-track-sm" aria-hidden="true">
             <div
               className="progress-fill bar-neutral"
@@ -97,6 +100,9 @@ export function ComparisonCard({ comparison, isDemo }: ComparisonCardProps) {
           <span className="comparison-sub">
             {formatPct(animatedAfterPct)}
           </span>
+          {comparison.after.attempted > 0 && comparison.after.firstTrySolves != null && (
+            <span className="comparison-sub">{comparison.after.firstTrySolves}/{comparison.after.attempted} on first try</span>
+          )}
           <div className="progress-track progress-track-sm" aria-hidden="true">
             <div
               className={`progress-fill ${
