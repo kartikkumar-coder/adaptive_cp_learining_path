@@ -252,7 +252,7 @@ export default function App() {
                 value={handleInput}
                 onChange={handleInputChange}
                 onBlur={handleInputBlur}
-                placeholder="Codeforces handle (e.g. tourist)"
+                placeholder="Codeforces handle"
                 autoComplete="username"
                 aria-invalid={Boolean(handleError)}
                 aria-describedby={handleError ? 'cf-handle-error' : undefined}
@@ -475,6 +475,9 @@ export default function App() {
         {/* Loading Skeleton */}
         {loading && !report && (
           <div className="loading-state" aria-busy="true">
+            {mode.kind === 'profile' && (
+              <p role="status">{mode.offline ? 'Opening saved report' : 'Checking Codeforces history'} for {mode.handle}…</p>
+            )}
             <div className="skeleton-card" />
             <div className="skeleton-grid">
               <div className="skeleton-card" />

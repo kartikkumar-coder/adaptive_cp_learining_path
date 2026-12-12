@@ -7,7 +7,7 @@ interface ComparisonCardProps {
 }
 
 function formatPct(pct: number | null): string {
-  return pct !== null ? `${pct}%` : 'Pending'
+  return pct !== null ? `${pct}% solved` : 'No attempts yet'
 }
 
 function formatDelta(deltaPp: number | null): {
@@ -42,6 +42,11 @@ export function ComparisonCard({ comparison, isDemo }: ComparisonCardProps) {
   }
 
   const delta = formatDelta(comparison.deltaPp)
+  const pendingReason = comparison.before.attempted === 0
+    ? 'No matching baseline attempts are available for this comparison.'
+    : comparison.after.attempted === 0
+      ? 'Try a new problem at the same topic, rating and mode to start comparing progress.'
+      : 'There is not enough comparable history to report a change yet.'
   const DeltaIcon = delta.Icon
 
   return (
@@ -64,10 +69,10 @@ export function ComparisonCard({ comparison, isDemo }: ComparisonCardProps) {
         <div className="comparison-box">
           <span className="comparison-label">Before plan</span>
           <strong className="comparison-value">
-            {comparison.before.solved}/{comparison.before.attempted}
+            {comparison.before.attempted ? `${comparison.before.solved}/${comparison.before.attempted}` : '—'}
           </strong>
           <span className="comparison-sub">
-            {formatPct(comparison.before.successPct)} solved
+            {formatPct(comparison.before.successPct)}
           </span>
         </div>
 
@@ -76,17 +81,17 @@ export function ComparisonCard({ comparison, isDemo }: ComparisonCardProps) {
         <div className="comparison-box">
           <span className="comparison-label">After plan</span>
           <strong className="comparison-value">
-            {comparison.after.solved}/{comparison.after.attempted}
+            {comparison.after.attempted ? `${comparison.after.solved}/${comparison.after.attempted}` : '—'}
           </strong>
           <span className="comparison-sub">
-            {formatPct(comparison.after.successPct)} solved
+            {formatPct(comparison.after.successPct)}
           </span>
         </div>
       </div>
 
       <p className="comparison-footnote">
         {comparison.deltaPp === null
-          ? 'Waiting for at least one matched follow-up attempt to compute a percentage-point change.'
+          ? pendingReason
           : isDemo
             ? 'Synthetic checkpoint comparison only — not a measurement of real-world learning.'
             : 'Matched on the same topic, rating band, and practice mode.'}
